@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 
 enum class GameState {
     START,
+    HANGAR,
     PLAYING,
     PAUSED,
     GAME_OVER
@@ -41,25 +42,28 @@ enum class PickupType(val label: String) {
 
 class PlayerShip {
     var x: Float = 0f
-    var y: Float = 0.22f
-    val z: Float = 0.16f // Camera sits at z=0 looking forward toward +z
+    var y: Float = 0.21f
+    val z: Float = 0.16f
 
     var targetX: Float = 0f
-    var targetY: Float = 0.22f
+    var targetY: Float = 0.21f
 
     var vx: Float = 0f
     var vy: Float = 0f
-    var tiltAngle: Float = 0f // Roll angle in degrees when banking left/right
+    var tiltAngle: Float = 0f
     var pitchOffset: Float = 0f
 
     var health: Float = 100f
     var maxHealth: Float = 100f
-    var shield: Float = 35f
+    var shield: Float = 40f
     var maxShield: Float = 100f
+    var activeShieldTimer: Float = 0f
+    var shieldCooldown: Float = 0f
 
     var boostEnergy: Float = 100f
     var maxBoostEnergy: Float = 100f
     var isBoosting: Boolean = false
+    var padBoostTimer: Float = 0f
 
     var weaponType: WeaponType = WeaponType.SINGLE_LASER
     var weaponTimer: Float = 0f
@@ -68,22 +72,25 @@ class PlayerShip {
     var hitFlashTimer: Float = 0f
     var enginePhase: Float = 0f
 
-    fun reset() {
+    fun reset(shieldCap: Float, boostCap: Float) {
         x = 0f
-        y = 0.22f
+        y = 0.21f
         targetX = 0f
-        targetY = 0.22f
+        targetY = 0.21f
         vx = 0f
         vy = 0f
         tiltAngle = 0f
         pitchOffset = 0f
         health = 100f
         maxHealth = 100f
-        shield = 35f
-        maxShield = 100f
-        boostEnergy = 100f
-        maxBoostEnergy = 100f
+        maxShield = shieldCap
+        shield = shieldCap * 0.45f
+        activeShieldTimer = 0f
+        shieldCooldown = 0f
+        maxBoostEnergy = boostCap
+        boostEnergy = boostCap
         isBoosting = false
+        padBoostTimer = 0f
         weaponType = WeaponType.SINGLE_LASER
         weaponTimer = 0f
         fireCooldown = 0f
@@ -190,4 +197,15 @@ class Pickup : Poolable {
     var z: Float = 1f
     var pulsePhase: Float = 0f
     var radius: Float = 0.065f
+}
+
+/**
+ * Glowing turbo speed pad or energy ring gate on the 3D space track (Space Racing 3D style).
+ */
+class TrackPad : Poolable {
+    override var active: Boolean = false
+    var x: Float = 0f
+    var z: Float = 1.5f
+    var isGate: Boolean = false
+    var triggered: Boolean = false
 }

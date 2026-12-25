@@ -1,5 +1,6 @@
 package com.starvoyager.game
 
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -13,7 +14,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -23,6 +26,7 @@ import com.starvoyager.game.game.GameState
 import com.starvoyager.game.game.StarVoyagerEngine
 import com.starvoyager.game.ui.GameCanvasRenderer
 import com.starvoyager.game.ui.GameOverOverlay
+import com.starvoyager.game.ui.HangarOverlay
 import com.starvoyager.game.ui.PauseOverlay
 import com.starvoyager.game.ui.PlayingHud
 import com.starvoyager.game.ui.StartOverlay
@@ -34,7 +38,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Keep screen on and hide system bars for immersive 60fps portrait gameplay
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowInsetsControllerCompat(window, window.decorView)
@@ -64,10 +67,13 @@ fun StarVoyagerScreen(
     soundEngine: SoundEngine,
     highScoreManager: HighScoreManager
 ) {
+    val context = LocalContext.current
+    val shipBitmap = remember {
+        BitmapFactory.decodeResource(context.resources, R.drawable.valkyrie_ship).asImageBitmap()
+    }
     val engine = remember { StarVoyagerEngine(soundEngine, highScoreManager) }
-    val renderer = remember { GameCanvasRenderer() }
+    val renderer = remember(shipBitmap) { GameCanvasRenderer(shipBitmap) }
 
-    // 60fps game loop driven by Choreographer via withFrameMillis
     LaunchedEffect(Unit) {
         var lastFrameMs = withFrameMillis { it }
         while (true) {
@@ -80,7 +86,6 @@ fun StarVoyagerScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Playfield Canvas with smooth relative drag-to-steer
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -93,7 +98,6 @@ fun StarVoyagerScreen(
                     }
                 }
         ) {
-            // Read frameTick so Compose invalidates Canvas every frame
             @Suppress("UNUSED_VARIABLE")
             val tick = engine.frameTick
             with(renderer) {
@@ -103,6 +107,7 @@ fun StarVoyagerScreen(
 
         when (engine.gameState) {
             GameState.START -> StartOverlay(engine)
+            GameState.HANGAR -> HangarOverlay(engine)
             GameState.PLAYING -> PlayingHud(engine)
             GameState.PAUSED -> {
                 PlayingHud(engine)

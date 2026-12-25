@@ -1,13 +1,16 @@
 package com.starvoyager.game.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,10 +35,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.starvoyager.game.R
 import com.starvoyager.game.game.StarVoyagerEngine
 import com.starvoyager.game.game.WeaponType
 
@@ -46,7 +52,6 @@ fun PlayingHud(engine: StarVoyagerEngine) {
             .fillMaxSize()
             .padding(horizontal = 14.dp, vertical = 14.dp)
     ) {
-        // Top HUD Bar
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -57,7 +62,7 @@ fun PlayingHud(engine: StarVoyagerEngine) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                // Left: Health, Shield, Weapon
+                // Left: Hull, Shield, Weapon
                 Column(
                     modifier = Modifier
                         .width(138.dp)
@@ -94,7 +99,7 @@ fun PlayingHud(engine: StarVoyagerEngine) {
                     }
 
                     Spacer(modifier = Modifier.height(5.dp))
-                    val shieldRatio = (engine.hudShield / 100f).coerceIn(0f, 1f)
+                    val shieldRatio = (engine.hudShield / engine.hudMaxShield.coerceAtLeast(1f)).coerceIn(0f, 1f)
                     Text(
                         text = "SHIELD ${engine.hudShield.toInt()}",
                         color = Color(0xFF80DEEA),
@@ -131,7 +136,7 @@ fun PlayingHud(engine: StarVoyagerEngine) {
                     )
                 }
 
-                // Center: Score, Planet, Speed
+                // Center: Score, Planet, Speed, Credits
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
@@ -152,9 +157,10 @@ fun PlayingHud(engine: StarVoyagerEngine) {
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${engine.displaySpeed} km/s • ${engine.planetsCrossed}P",
-                        color = Color(0xFFB0BEC5),
-                        fontSize = 10.sp
+                        text = "${engine.displaySpeed} km/s • +${engine.runCredits} CR",
+                        color = Color(0xFFFFD54F),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
 
@@ -173,7 +179,6 @@ fun PlayingHud(engine: StarVoyagerEngine) {
                 }
             }
 
-            // Boss Health Bar
             if (engine.bossActive) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Column(
@@ -209,7 +214,6 @@ fun PlayingHud(engine: StarVoyagerEngine) {
                 }
             }
 
-            // Planet Crossed Banner
             engine.planetBannerText?.let { banner ->
                 Spacer(modifier = Modifier.height(10.dp))
                 Box(
@@ -229,7 +233,6 @@ fun PlayingHud(engine: StarVoyagerEngine) {
                 }
             }
 
-            // Pickup / Status Banner
             engine.statusBannerText?.let { status ->
                 Spacer(modifier = Modifier.height(6.dp))
                 Box(
@@ -249,36 +252,67 @@ fun PlayingHud(engine: StarVoyagerEngine) {
             }
         }
 
-        // Bottom Left: BOOST button + Energy Meter
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
+        // Bottom Left: BOOST + Active SHIELD buttons (Space Racing 3D style)
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(bottom = 10.dp)
         ) {
-            val boostRatio = (engine.hudBoostEnergy / 100f).coerceIn(0f, 1f)
-            Box(
-                modifier = Modifier
-                    .width(74.dp)
-                    .height(7.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0x44FFFFFF))
-            ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val boostRatio = (engine.hudBoostEnergy / engine.hudMaxBoostEnergy.coerceAtLeast(1f)).coerceIn(0f, 1f)
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(boostRatio)
+                        .width(74.dp)
                         .height(7.dp)
-                        .background(Color(0xFF00E5FF))
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0x44FFFFFF))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(boostRatio)
+                            .height(7.dp)
+                            .background(Color(0xFF00E5FF))
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                HoldActionButton(
+                    label = "BOOST",
+                    baseColor = Color(0xFF0091EA),
+                    activeColor = Color(0xFF00E5FF),
+                    sizeDp = 76,
+                    onPressChanged = { pressed -> engine.isBoostInput = pressed }
                 )
             }
-            Spacer(modifier = Modifier.height(6.dp))
-            HoldActionButton(
-                label = "BOOST",
-                baseColor = Color(0xFF0091EA),
-                activeColor = Color(0xFF00E5FF),
-                sizeDp = 78,
-                onPressChanged = { pressed -> engine.isBoostInput = pressed }
-            )
+
+            // Active Shield Button
+            val shieldLabel = when {
+                engine.hudActiveShield -> "ON"
+                engine.hudShieldReady -> "SHIELD"
+                else -> "${engine.hudShieldCooldown.toInt() + 1}s"
+            }
+            val shieldColor = when {
+                engine.hudActiveShield -> Color(0xFF00FFFF)
+                engine.hudShieldReady -> Color(0xFF00BFA5)
+                else -> Color(0xFF455A64)
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .background(shieldColor.copy(alpha = 0.45f))
+                    .border(2.dp, shieldColor, CircleShape)
+                    .clickable(enabled = engine.hudShieldReady) { engine.activateShield() }
+            ) {
+                Text(
+                    text = shieldLabel,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
         }
 
         // Bottom Right: FIRE button (tap or hold auto-fire)
@@ -311,7 +345,7 @@ private fun SmallHudButton(
             containerColor = Color(0xAA081020),
             contentColor = accent
         ),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
         modifier = Modifier
             .height(38.dp)
             .border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
@@ -374,11 +408,29 @@ fun StartOverlay(engine: StarVoyagerEngine) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x6602040A))
+            .background(Color(0x5502040A))
             .padding(24.dp)
     ) {
-        // Top right mute
-        Box(modifier = Modifier.align(Alignment.TopEnd)) {
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(Color(0xAA081224), RoundedCornerShape(10.dp))
+                    .border(1.dp, Color(0x66FFD54F), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "${engine.totalCredits} CR",
+                    color = Color(0xFFFFD54F),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+
             SmallHudButton(
                 label = if (engine.isMuted) "MUTE" else "SFX ON",
                 accent = if (engine.isMuted) Color(0xFFFF5252) else Color(0xFF00E5FF),
@@ -391,23 +443,41 @@ fun StartOverlay(engine: StarVoyagerEngine) {
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.align(Alignment.Center)
         ) {
+            // Valkyrie-4 Logo Badge
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(142.dp)
+                    .clip(CircleShape)
+                    .border(3.dp, Color(0xFF00E5FF), CircleShape)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.valkyrie_logo),
+                    contentDescription = "Star Voyager Valkyrie-4 Logo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
             Text(
                 text = "STAR VOYAGER",
                 color = Color(0xFF00E5FF),
-                fontSize = 36.sp,
+                fontSize = 34.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 3.sp,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "ENDLESS DEEP-SPACE ODYSSEY",
-                color = Color(0xFFB0BEC5),
-                fontSize = 12.sp,
-                letterSpacing = 2.sp
+                text = "VALKYRIE-4 • SPACE RACE & COMBAT",
+                color = Color(0xFFFFAB00),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.5.sp
             )
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -415,23 +485,17 @@ fun StartOverlay(engine: StarVoyagerEngine) {
                     .fillMaxWidth()
                     .background(Color(0xAA081224), RoundedCornerShape(14.dp))
                     .border(1.dp, Color(0x5500E5FF), RoundedCornerShape(14.dp))
-                    .padding(16.dp)
+                    .padding(14.dp)
             ) {
                 Text(
-                    text = "HIGH SCORE",
-                    color = Color(0xFF80DEEA),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "${engine.highScore}",
+                    text = "HIGH SCORE: ${engine.highScore}",
                     color = Color(0xFFFFD54F),
-                    fontSize = 28.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Drag anywhere to steer • Hold FIRE to shoot\nHold BOOST for warp speed • Boss every 5 planets",
+                    text = "Drag to steer • Hit Turbo Pads & Warp Gates\nHold FIRE to shoot • BOOST & SHIELD buttons",
                     color = Color(0xFFCFD8DC),
                     fontSize = 12.sp,
                     textAlign = TextAlign.Center,
@@ -439,18 +503,18 @@ fun StartOverlay(engine: StarVoyagerEngine) {
                 )
             }
 
-            Spacer(modifier = Modifier.height(30.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             Button(
                 onClick = { engine.startNewGame() },
                 shape = RoundedCornerShape(28.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF00B0FF),
+                    containerColor = Color(0xFF00E5FF),
                     contentColor = Color(0xFF030A14)
                 ),
                 modifier = Modifier
-                    .width(210.dp)
-                    .height(54.dp)
+                    .width(220.dp)
+                    .height(52.dp)
             ) {
                 Text(
                     text = "PLAY",
@@ -459,6 +523,165 @@ fun StartOverlay(engine: StarVoyagerEngine) {
                     letterSpacing = 2.sp
                 )
             }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Button(
+                onClick = { engine.openHangar() },
+                shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF1A2744),
+                    contentColor = Color(0xFFFFD54F)
+                ),
+                modifier = Modifier
+                    .width(220.dp)
+                    .height(46.dp)
+                    .border(1.dp, Color(0xAAFFD54F), RoundedCornerShape(24.dp))
+            ) {
+                Text(
+                    text = "HANGAR & UPGRADES",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun HangarOverlay(engine: StarVoyagerEngine) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xDD040814))
+            .padding(20.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "VALKYRIE-4 HANGAR",
+                    color = Color(0xFF00E5FF),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "${engine.totalCredits} CR",
+                    color = Color(0xFFFFD54F),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Image(
+                painter = painterResource(id = R.drawable.valkyrie_ship),
+                contentDescription = "Valkyrie-4 Ship",
+                modifier = Modifier.size(110.dp)
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            UpgradeRow(
+                title = "ENGINE THRUST",
+                subtitle = "Top speed & acceleration",
+                level = engine.engineLevel,
+                cost = engine.upgradeCost(engine.engineLevel),
+                credits = engine.totalCredits,
+                onUpgrade = { engine.upgradeEngine() }
+            )
+            UpgradeRow(
+                title = "ENERGY SHIELD",
+                subtitle = "Max shield & faster recharge",
+                level = engine.shieldLevel,
+                cost = engine.upgradeCost(engine.shieldLevel),
+                credits = engine.totalCredits,
+                onUpgrade = { engine.upgradeShield() }
+            )
+            UpgradeRow(
+                title = "WEAPON CORE",
+                subtitle = "Laser & missile damage",
+                level = engine.weaponLevel,
+                cost = engine.upgradeCost(engine.weaponLevel),
+                credits = engine.totalCredits,
+                onUpgrade = { engine.upgradeWeapon() }
+            )
+            UpgradeRow(
+                title = "BOOST TANK",
+                subtitle = "Boost capacity & regen",
+                level = engine.boostLevel,
+                cost = engine.upgradeCost(engine.boostLevel),
+                credits = engine.totalCredits,
+                onUpgrade = { engine.upgradeBoost() }
+            )
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            Button(
+                onClick = { engine.closeHangar() },
+                shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF), contentColor = Color.Black),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Text("BACK TO MENU", fontWeight = FontWeight.ExtraBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpgradeRow(
+    title: String,
+    subtitle: String,
+    level: Int,
+    cost: Int,
+    credits: Int,
+    onUpgrade: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .background(Color(0xAA0C1830), RoundedCornerShape(12.dp))
+            .border(1.dp, Color(0x4400E5FF), RoundedCornerShape(12.dp))
+            .padding(12.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = "$title (LV $level/5)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(text = subtitle, color = Color(0xFFB0BEC5), fontSize = 11.sp)
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        val isMax = level >= 5
+        val canAfford = credits >= cost && !isMax
+        Button(
+            onClick = onUpgrade,
+            enabled = canAfford,
+            shape = RoundedCornerShape(10.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (isMax) Color(0xFF2E7D32) else Color(0xFFFFAB00),
+                contentColor = Color.Black,
+                disabledContainerColor = Color(0xFF37474F),
+                disabledContentColor = Color(0xFFB0BEC5)
+            ),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.height(36.dp)
+        ) {
+            Text(
+                text = if (isMax) "MAX" else "$cost CR",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
         }
     }
 }
@@ -491,9 +714,7 @@ fun PauseOverlay(engine: StarVoyagerEngine) {
             Button(
                 onClick = { engine.resumeGame() },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF), contentColor = Color.Black),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
+                modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 Text("RESUME", fontWeight = FontWeight.Bold)
             }
@@ -501,9 +722,7 @@ fun PauseOverlay(engine: StarVoyagerEngine) {
             Button(
                 onClick = { engine.startNewGame() },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E88E5), contentColor = Color.White),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
+                modifier = Modifier.fillMaxWidth().height(46.dp)
             ) {
                 Text("RESTART", fontWeight = FontWeight.Bold)
             }
@@ -511,9 +730,7 @@ fun PauseOverlay(engine: StarVoyagerEngine) {
             Button(
                 onClick = { engine.toggleMute() },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263238), contentColor = Color.White),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
+                modifier = Modifier.fillMaxWidth().height(46.dp)
             ) {
                 Text(if (engine.isMuted) "SOUND: OFF" else "SOUND: ON", fontWeight = FontWeight.Bold)
             }
@@ -521,9 +738,7 @@ fun PauseOverlay(engine: StarVoyagerEngine) {
             Button(
                 onClick = { engine.returnToStart() },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF37474F), contentColor = Color.White),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
+                modifier = Modifier.fillMaxWidth().height(46.dp)
             ) {
                 Text("MAIN MENU", fontWeight = FontWeight.Bold)
             }
@@ -567,25 +782,21 @@ fun GameOverOverlay(engine: StarVoyagerEngine) {
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             StatRow("SCORE", "${engine.score}", Color.White)
             StatRow("HIGH SCORE", "${engine.highScore}", Color(0xFFFFD54F))
             StatRow("DISTANCE", "${engine.distanceKm} km", Color(0xFF80DEEA))
             StatRow("PLANETS CROSSED", "${engine.planetsCrossed}", Color(0xFF69F0AE))
+            StatRow("CREDITS EARNED", "+${engine.runCredits} CR", Color(0xFFFFAB00))
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             Button(
                 onClick = { engine.startNewGame() },
                 shape = RoundedCornerShape(24.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF00E5FF),
-                    contentColor = Color(0xFF040810)
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF), contentColor = Color(0xFF040810)),
+                modifier = Modifier.fillMaxWidth().height(50.dp)
             ) {
                 Text("RESTART", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
             }
@@ -593,15 +804,21 @@ fun GameOverOverlay(engine: StarVoyagerEngine) {
             Spacer(modifier = Modifier.height(10.dp))
 
             Button(
+                onClick = { engine.openHangar() },
+                shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1A2744), contentColor = Color(0xFFFFD54F)),
+                modifier = Modifier.fillMaxWidth().height(46.dp)
+            ) {
+                Text("HANGAR & UPGRADES", fontWeight = FontWeight.Bold)
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Button(
                 onClick = { engine.returnToStart() },
                 shape = RoundedCornerShape(24.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF263238),
-                    contentColor = Color.White
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263238), contentColor = Color.White),
+                modifier = Modifier.fillMaxWidth().height(46.dp)
             ) {
                 Text("MAIN MENU", fontWeight = FontWeight.Bold)
             }
@@ -614,7 +831,7 @@ private fun StatRow(label: String, value: String, valueColor: Color) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 5.dp),
+            .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(text = label, color = Color(0xFFB0BEC5), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)

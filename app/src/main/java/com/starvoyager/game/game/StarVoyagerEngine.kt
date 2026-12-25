@@ -13,7 +13,6 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
-import kotlin.math.sqrt
 import kotlin.random.Random
 
 class StarVoyagerEngine(
@@ -33,21 +32,46 @@ class StarVoyagerEngine(
         private set
     var planetsCrossed by mutableIntStateOf(0)
         private set
+    var runCredits by mutableIntStateOf(0)
+        private set
+    var totalCredits by mutableIntStateOf(highScoreManager.getCredits())
+        private set
+
+    // Hangar upgrade levels (1..5)
+    var engineLevel by mutableIntStateOf(highScoreManager.getEngineLevel())
+        private set
+    var shieldLevel by mutableIntStateOf(highScoreManager.getShieldLevel())
+        private set
+    var weaponLevel by mutableIntStateOf(highScoreManager.getWeaponLevel())
+        private set
+    var boostLevel by mutableIntStateOf(highScoreManager.getBoostLevel())
+        private set
+
     var currentPlanetName by mutableStateOf("SOL SECTOR")
         private set
     var planetBannerText by mutableStateOf<String?>(null)
         private set
     var statusBannerText by mutableStateOf<String?>(null)
         private set
-    var displaySpeed by mutableIntStateOf(1200)
+    var displaySpeed by mutableIntStateOf(1400)
         private set
 
     // HUD snapshots synced each frame
     var hudHealth by mutableFloatStateOf(100f)
         private set
-    var hudShield by mutableFloatStateOf(35f)
+    var hudShield by mutableFloatStateOf(45f)
+        private set
+    var hudMaxShield by mutableFloatStateOf(100f)
         private set
     var hudBoostEnergy by mutableFloatStateOf(100f)
+        private set
+    var hudMaxBoostEnergy by mutableFloatStateOf(100f)
+        private set
+    var hudShieldReady by mutableStateOf(true)
+        private set
+    var hudShieldCooldown by mutableFloatStateOf(0f)
+        private set
+    var hudActiveShield by mutableStateOf(false)
         private set
     var hudWeaponType by mutableStateOf(WeaponType.SINGLE_LASER)
         private set
@@ -66,6 +90,13 @@ class StarVoyagerEngine(
     var bossName by mutableStateOf("DREADNOUGHT")
         private set
 
+    // 3D Space Track animation state (Space Racing 3D feel)
+    var trackScrollZ: Float = 0f
+        private set
+    var trackCurve: Float = 0f
+        private set
+    private var trackPhase: Float = 0f
+
     // Frame tick to trigger Canvas redraws at 60fps
     var frameTick by mutableIntStateOf(0)
         private set
@@ -79,6 +110,7 @@ class StarVoyagerEngine(
     val asteroidPool = ObjectPool(24) { Asteroid() }
     val planetPool = ObjectPool(6) { Planet() }
     val pickupPool = ObjectPool(12) { Pickup() }
+    val trackPadPool = ObjectPool(12) { TrackPad() }
 
     // Input flags
     var isFiringInput: Boolean = false
@@ -94,9 +126,10 @@ class StarVoyagerEngine(
 
     private var distanceFloat: Float = 0f
     private var planetSpawnTimer: Float = 1.2f
-    private var enemySpawnTimer: Float = 1.8f
-    private var asteroidSpawnTimer: Float = 1.4f
-    private var pickupSpawnTimer: Float = 7.5f
+    private var enemySpawnTimer: Float = 1.7f
+    private var asteroidSpawnTimer: Float = 1.3f
+    private var pickupSpawnTimer: Float = 7.0f
+    private var trackPadSpawnTimer: Float = 1.8f
     private var planetBannerTimer: Float = 0f
     private var statusBannerTimer: Float = 0f
     private var nextPlanetSide: Float = -1f
@@ -153,35 +186,44 @@ class StarVoyagerEngine(
 
     fun startNewGame() {
         soundEngine.playBeep()
-        player.reset()
+        val shieldCap = 100f + (shieldLevel - 1) * 25f
+        val boostCap = 100f + (boostLevel - 1) * 25f
+        player.reset(shieldCap, boostCap)
+
         bulletPool.clearAll()
         particlePool.clearAll()
         enemyPool.clearAll()
         asteroidPool.clearAll()
         planetPool.clearAll()
         pickupPool.clearAll()
+        trackPadPool.clearAll()
 
         score = 0
+        runCredits = 0
         isNewHighScore = false
         distanceKm = 0
         distanceFloat = 0f
         planetsCrossed = 0
         currentPlanetName = "SOL SECTOR"
-        planetBannerText = "DEPARTING SOL SECTOR"
-        planetBannerTimer = 2.4f
+        planetBannerText = "VALKYRIE-4 LAUNCH • SOL SECTOR"
+        planetBannerTimer = 2.6f
         statusBannerText = null
         statusBannerTimer = 0f
 
         planetSpawnTimer = 1.0f
-        enemySpawnTimer = 1.6f
-        asteroidSpawnTimer = 1.3f
-        pickupSpawnTimer = 6.5f
+        enemySpawnTimer = 1.5f
+        asteroidSpawnTimer = 1.2f
+        pickupSpawnTimer = 6.0f
+        trackPadSpawnTimer = 1.5f
         planetIndex = 0
         lastBossPlanetCount = 0
         shakeIntensity = 0f
         bossActive = false
         isFiringInput = false
         isBoostInput = false
+        trackScrollZ = 0f
+        trackCurve = 0f
+        trackPhase = 0f
 
         nebulaPrimary = nebulaZones[0].first
         nebulaSecondary = nebulaZones[0].second
@@ -190,6 +232,73 @@ class StarVoyagerEngine(
 
         syncHud()
         gameState = GameState.PLAYING
+    }
+
+    fun openHangar() {
+        soundEngine.playBeep()
+        gameState = GameState.HANGAR
+    }
+
+    fun closeHangar() {
+        soundEngine.playBeep()
+        gameState = GameState.START
+    }
+
+    fun upgradeCost(level: Int): Int = level * 150
+
+    fun upgradeEngine() {
+        val cost = upgradeCost(engineLevel)
+        if (engineLevel < 5 && totalCredits >= cost) {
+            totalCredits -= cost
+            highScoreManager.setCredits(totalCredits)
+            engineLevel++
+            highScoreManager.setEngineLevel(engineLevel)
+            soundEngine.playPickup()
+        }
+    }
+
+    fun upgradeShield() {
+        val cost = upgradeCost(shieldLevel)
+        if (shieldLevel < 5 && totalCredits >= cost) {
+            totalCredits -= cost
+            highScoreManager.setCredits(totalCredits)
+            shieldLevel++
+            highScoreManager.setShieldLevel(shieldLevel)
+            soundEngine.playPickup()
+        }
+    }
+
+    fun upgradeWeapon() {
+        val cost = upgradeCost(weaponLevel)
+        if (weaponLevel < 5 && totalCredits >= cost) {
+            totalCredits -= cost
+            highScoreManager.setCredits(totalCredits)
+            weaponLevel++
+            highScoreManager.setWeaponLevel(weaponLevel)
+            soundEngine.playPickup()
+        }
+    }
+
+    fun upgradeBoost() {
+        val cost = upgradeCost(boostLevel)
+        if (boostLevel < 5 && totalCredits >= cost) {
+            totalCredits -= cost
+            highScoreManager.setCredits(totalCredits)
+            boostLevel++
+            highScoreManager.setBoostLevel(boostLevel)
+            soundEngine.playPickup()
+        }
+    }
+
+    fun activateShield() {
+        if (gameState != GameState.PLAYING) return
+        if (player.shieldCooldown <= 0f && player.activeShieldTimer <= 0f) {
+            player.activeShieldTimer = 3.2f + (shieldLevel - 1) * 0.4f
+            player.shieldCooldown = max(6f, 12f - (shieldLevel - 1) * 1.1f)
+            soundEngine.playPickup()
+            statusBannerText = "ENERGY SHIELD ACTIVE"
+            statusBannerTimer = 1.8f
+        }
     }
 
     fun pauseGame() {
@@ -222,15 +331,18 @@ class StarVoyagerEngine(
     fun movePlayerByScreenDelta(dxNorm: Float, dyNorm: Float) {
         if (gameState != GameState.PLAYING) return
         player.targetX = (player.targetX + dxNorm).coerceIn(-0.24f, 0.24f)
-        player.targetY = (player.targetY + dyNorm).coerceIn(-0.20f, 0.27f)
+        player.targetY = (player.targetY + dyNorm).coerceIn(-0.18f, 0.26f)
     }
 
     fun update(dtRaw: Float) {
         val dt = dtRaw.coerceIn(0.001f, 0.05f)
 
-        // Always animate starfield on START screen for lively backdrop
-        if (gameState == GameState.START) {
-            updateStars(dt, 0.25f)
+        // Animate starfield & track on START / HANGAR screens
+        if (gameState == GameState.START || gameState == GameState.HANGAR) {
+            trackScrollZ = (trackScrollZ + 0.35f * dt) % 1f
+            trackPhase += dt * 0.5f
+            trackCurve = sin(trackPhase) * 0.08f
+            updateStars(dt, 0.28f)
             frameTick++
             return
         }
@@ -241,21 +353,34 @@ class StarVoyagerEngine(
 
         val difficulty = 1f + (planetsCrossed * 0.14f) + (distanceKm / 12000f)
 
-        // Boost & forward speed
+        // Boost & forward speed (boosted by engineLevel & padBoostTimer)
+        if (player.padBoostTimer > 0f) player.padBoostTimer -= dt
         if (isBoostInput && player.boostEnergy > 1f) {
             player.isBoosting = true
-            player.boostEnergy = max(0f, player.boostEnergy - 28f * dt)
+            player.boostEnergy = max(0f, player.boostEnergy - 26f * dt)
         } else {
             player.isBoosting = false
-            player.boostEnergy = min(player.maxBoostEnergy, player.boostEnergy + 13f * dt)
+            val regenRate = 13f + (boostLevel - 1) * 3f
+            player.boostEnergy = min(player.maxBoostEnergy, player.boostEnergy + regenRate * dt)
         }
 
-        val baseSpeed = 0.36f + min(0.28f, difficulty * 0.025f)
-        val forwardSpeed = if (player.isBoosting) baseSpeed * 1.95f else baseSpeed
-        displaySpeed = ((forwardSpeed / 0.36f) * 1240f).toInt()
+        val engineBonus = 1f + (engineLevel - 1) * 0.08f
+        val baseSpeed = (0.38f + min(0.28f, difficulty * 0.025f)) * engineBonus
+        val boostMult = when {
+            player.isBoosting && player.padBoostTimer > 0f -> 2.3f
+            player.isBoosting || player.padBoostTimer > 0f -> 1.9f
+            else -> 1.0f
+        }
+        val forwardSpeed = baseSpeed * boostMult
+        displaySpeed = ((forwardSpeed / 0.38f) * 1420f).toInt()
+
+        // 3D Track scroll & gentle curve
+        trackScrollZ = (trackScrollZ + forwardSpeed * 2.4f * dt) % 1f
+        trackPhase += dt * 0.45f
+        trackCurve = sin(trackPhase) * 0.12f
 
         // Distance & passive score
-        distanceFloat += forwardSpeed * dt * 420f
+        distanceFloat += forwardSpeed * dt * 440f
         val newDist = distanceFloat.toInt()
         if (newDist > distanceKm) {
             score += (newDist - distanceKm) / 4
@@ -275,12 +400,12 @@ class StarVoyagerEngine(
             shakeIntensity = max(0f, shakeIntensity - dt * 28f)
         }
 
-        // Nebula smooth color transition
         nebulaPrimary = lerpColor(nebulaPrimary, targetNebulaPrimary, dt * 0.8f)
         nebulaSecondary = lerpColor(nebulaSecondary, targetNebulaSecondary, dt * 0.8f)
 
         updatePlayer(dt)
         updateStars(dt, forwardSpeed)
+        updateTrackPads(dt, forwardSpeed)
         updatePlanets(dt, forwardSpeed)
         updateSpawners(dt, difficulty)
         updateEnemies(dt, forwardSpeed, difficulty)
@@ -309,11 +434,12 @@ class StarVoyagerEngine(
         val desiredPitch = (player.vy * 14f).coerceIn(-10f, 10f)
         player.pitchOffset += (desiredPitch - player.pitchOffset) * min(1f, dt * 10f)
 
-        player.enginePhase += dt * (if (player.isBoosting) 32f else 18f)
+        player.enginePhase += dt * (if (player.isBoosting || player.padBoostTimer > 0f) 34f else 18f)
         if (player.invulnerableTimer > 0f) player.invulnerableTimer -= dt
         if (player.hitFlashTimer > 0f) player.hitFlashTimer -= dt
+        if (player.activeShieldTimer > 0f) player.activeShieldTimer = max(0f, player.activeShieldTimer - dt)
+        if (player.shieldCooldown > 0f) player.shieldCooldown = max(0f, player.shieldCooldown - dt)
 
-        // Weapon timer
         if (player.weaponType != WeaponType.SINGLE_LASER) {
             player.weaponTimer -= dt
             if (player.weaponTimer <= 0f) {
@@ -322,7 +448,6 @@ class StarVoyagerEngine(
             }
         }
 
-        // Firing
         if (player.fireCooldown > 0f) player.fireCooldown -= dt
         if (isFiringInput && player.fireCooldown <= 0f) {
             firePlayerWeapon()
@@ -331,29 +456,30 @@ class StarVoyagerEngine(
 
     private fun firePlayerWeapon() {
         val spawnZ = player.z + 0.04f
+        val dmgMult = 1f + (weaponLevel - 1) * 0.18f
         when (player.weaponType) {
             WeaponType.SINGLE_LASER -> {
                 player.fireCooldown = 0.14f
-                spawnBullet(player.x, player.y, spawnZ, 0f, 0f, 1.9f, true, false, 16f, Color(0xFF00F0FF))
+                spawnBullet(player.x, player.y, spawnZ, 0f, 0f, 1.9f, true, false, 16f * dmgMult, Color(0xFF00F0FF))
                 soundEngine.playLaser()
             }
             WeaponType.DOUBLE_LASER -> {
                 player.fireCooldown = 0.13f
-                spawnBullet(player.x - 0.024f, player.y, spawnZ, 0f, 0f, 1.95f, true, false, 14f, Color(0xFF00FFAA))
-                spawnBullet(player.x + 0.024f, player.y, spawnZ, 0f, 0f, 1.95f, true, false, 14f, Color(0xFF00FFAA))
+                spawnBullet(player.x - 0.024f, player.y, spawnZ, 0f, 0f, 1.95f, true, false, 14f * dmgMult, Color(0xFF00FFAA))
+                spawnBullet(player.x + 0.024f, player.y, spawnZ, 0f, 0f, 1.95f, true, false, 14f * dmgMult, Color(0xFF00FFAA))
                 soundEngine.playLaser()
             }
             WeaponType.TRIPLE_LASER -> {
                 player.fireCooldown = 0.13f
-                spawnBullet(player.x, player.y, spawnZ, 0f, 0f, 2.0f, true, false, 14f, Color(0xFF39FF14))
-                spawnBullet(player.x - 0.022f, player.y, spawnZ, -0.14f, 0f, 1.95f, true, false, 12f, Color(0xFF00E5FF))
-                spawnBullet(player.x + 0.022f, player.y, spawnZ, 0.14f, 0f, 1.95f, true, false, 12f, Color(0xFF00E5FF))
+                spawnBullet(player.x, player.y, spawnZ, 0f, 0f, 2.0f, true, false, 14f * dmgMult, Color(0xFF39FF14))
+                spawnBullet(player.x - 0.022f, player.y, spawnZ, -0.14f, 0f, 1.95f, true, false, 12f * dmgMult, Color(0xFF00E5FF))
+                spawnBullet(player.x + 0.022f, player.y, spawnZ, 0.14f, 0f, 1.95f, true, false, 12f * dmgMult, Color(0xFF00E5FF))
                 soundEngine.playLaser()
             }
             WeaponType.MISSILES -> {
                 player.fireCooldown = 0.22f
-                spawnBullet(player.x - 0.026f, player.y + 0.01f, spawnZ, -0.05f, 0f, 1.6f, true, true, 32f, Color(0xFFFFAB00))
-                spawnBullet(player.x + 0.026f, player.y + 0.01f, spawnZ, 0.05f, 0f, 1.6f, true, true, 32f, Color(0xFFFFAB00))
+                spawnBullet(player.x - 0.026f, player.y + 0.01f, spawnZ, -0.05f, 0f, 1.65f, true, true, 34f * dmgMult, Color(0xFFFFAB00))
+                spawnBullet(player.x + 0.026f, player.y + 0.01f, spawnZ, 0.05f, 0f, 1.65f, true, true, 34f * dmgMult, Color(0xFFFFAB00))
                 soundEngine.playMissile()
             }
         }
@@ -366,12 +492,8 @@ class StarVoyagerEngine(
         damage: Float, color: Color
     ) {
         val b = bulletPool.acquire() ?: return
-        b.x = x
-        b.y = y
-        b.z = z
-        b.vx = vx
-        b.vy = vy
-        b.vz = vz
+        b.x = x; b.y = y; b.z = z
+        b.vx = vx; b.vy = vy; b.vz = vz
         b.isPlayer = isPlayer
         b.isMissile = isMissile
         b.damage = damage
@@ -391,8 +513,40 @@ class StarVoyagerEngine(
         }
     }
 
+    private fun updateTrackPads(dt: Float, forwardSpeed: Float) {
+        trackPadSpawnTimer -= dt
+        if (trackPadSpawnTimer <= 0f) {
+            val pad = trackPadPool.acquire()
+            if (pad != null) {
+                pad.x = (Random.nextInt(3) - 1) * 0.11f // Left, Center, or Right lane
+                pad.z = 1.65f
+                pad.isGate = Random.nextFloat() < 0.38f
+                pad.triggered = false
+            }
+            trackPadSpawnTimer = 2.0f + Random.nextFloat() * 1.6f
+        }
+
+        val items = trackPadPool.items
+        for (i in items.indices) {
+            val pad = items[i]
+            if (!pad.active) continue
+            pad.z -= forwardSpeed * 1.0f * dt
+            if (!pad.triggered && abs(pad.z - player.z) < 0.06f && abs(pad.x - player.x) < 0.08f) {
+                pad.triggered = true
+                player.padBoostTimer = 1.4f
+                player.boostEnergy = min(player.maxBoostEnergy, player.boostEnergy + 18f)
+                score += 75
+                runCredits += 15
+                soundEngine.playPickup()
+                statusBannerText = if (pad.isGate) "WARP GATE +15 CR" else "TURBO PAD +15 CR"
+                statusBannerTimer = 1.4f
+            }
+            if (pad.z <= 0.03f) pad.active = false
+        }
+    }
+
     private fun updatePlanets(dt: Float, forwardSpeed: Float) {
-        planetSpawnTimer -= dt * (forwardSpeed / 0.36f)
+        planetSpawnTimer -= dt * (forwardSpeed / 0.38f)
         if (planetSpawnTimer <= 0f) {
             spawnPlanet()
             planetSpawnTimer = 4.5f + Random.nextFloat() * 2.2f
@@ -408,24 +562,21 @@ class StarVoyagerEngine(
                 p.crossed = true
                 planetsCrossed++
                 score += 150
+                runCredits += 35
                 currentPlanetName = p.name
-                planetBannerText = "${p.name} • ${formatPlanetType(p.type)}"
+                planetBannerText = "${p.name} • ${formatPlanetType(p.type)} (+35 CR)"
                 planetBannerTimer = 3.0f
 
-                // Update nebula zone every 3 planets
                 val zoneIdx = (planetsCrossed / 3) % nebulaZones.size
                 targetNebulaPrimary = nebulaZones[zoneIdx].first
                 targetNebulaSecondary = nebulaZones[zoneIdx].second
 
-                // Trigger Boss every 5 planets
                 if (planetsCrossed > 0 && planetsCrossed % 5 == 0 && planetsCrossed != lastBossPlanetCount && !bossActive) {
                     lastBossPlanetCount = planetsCrossed
                     spawnBoss()
                 }
             }
-            if (p.z <= 0.03f) {
-                p.active = false
-            }
+            if (p.z <= 0.03f) p.active = false
         }
     }
 
@@ -447,7 +598,7 @@ class StarVoyagerEngine(
         p.secondaryColor = entry.third.second
         p.atmosphereColor = entry.third.third
         p.x = nextPlanetSide * (0.48f + Random.nextFloat() * 0.24f)
-        p.y = (Random.nextFloat() * 2f - 1f) * 0.24f
+        p.y = (Random.nextFloat() * 2f - 1f) * 0.22f
         p.z = 1.75f
         p.radius = if (p.type == PlanetType.GAS_GIANT || p.type == PlanetType.RINGED) {
             0.22f + Random.nextFloat() * 0.07f
@@ -480,7 +631,7 @@ class StarVoyagerEngine(
         if (pickupSpawnTimer <= 0f) {
             spawnPickup(
                 x = (Random.nextFloat() * 2f - 1f) * 0.19f,
-                y = (Random.nextFloat() * 2f - 1f) * 0.17f,
+                y = (Random.nextFloat() * 2f - 1f) * 0.16f,
                 z = 1.55f
             )
             pickupSpawnTimer = 8.5f + Random.nextFloat() * 4.5f
@@ -496,7 +647,7 @@ class StarVoyagerEngine(
             else -> EnemyType.HEAVY
         }
         e.x = (Random.nextFloat() * 2f - 1f) * 0.22f
-        e.y = (Random.nextFloat() * 2f - 1f) * 0.18f
+        e.y = (Random.nextFloat() * 2f - 1f) * 0.17f
         e.z = 1.55f
         e.phase = Random.nextFloat() * 6.28f
         e.hitFlashTimer = 0f
@@ -509,8 +660,7 @@ class StarVoyagerEngine(
                 e.targetZ = 0.42f + Random.nextFloat() * 0.24f
                 e.shootTimer = 0.9f + Random.nextFloat() * 0.7f
                 e.vx = (Random.nextFloat() * 2f - 1f) * 0.12f
-                e.vy = 0f
-                e.vz = 0f
+                e.vy = 0f; e.vz = 0f
             }
             EnemyType.HEAVY -> {
                 e.maxHealth = 75f + difficulty * 16f
@@ -519,8 +669,7 @@ class StarVoyagerEngine(
                 e.targetZ = 0.52f + Random.nextFloat() * 0.22f
                 e.shootTimer = 1.2f + Random.nextFloat() * 0.6f
                 e.vx = (Random.nextFloat() * 2f - 1f) * 0.06f
-                e.vy = 0f
-                e.vz = 0f
+                e.vy = 0f; e.vz = 0f
             }
             EnemyType.KAMIKAZE -> {
                 e.maxHealth = 20f + difficulty * 4f
@@ -528,9 +677,7 @@ class StarVoyagerEngine(
                 e.radius = 0.05f
                 e.targetZ = 0.01f
                 e.shootTimer = 99f
-                e.vx = 0f
-                e.vy = 0f
-                e.vz = 0f
+                e.vx = 0f; e.vy = 0f; e.vz = 0f
             }
             EnemyType.BOSS -> Unit
         }
@@ -540,9 +687,7 @@ class StarVoyagerEngine(
         val e = enemyPool.acquire() ?: return
         val bossTier = max(1, planetsCrossed / 5)
         e.type = EnemyType.BOSS
-        e.x = 0f
-        e.y = -0.04f
-        e.z = 1.55f
+        e.x = 0f; e.y = -0.04f; e.z = 1.55f
         e.targetZ = 0.62f
         e.maxHealth = 420f + bossTier * 180f
         e.health = e.maxHealth
@@ -563,7 +708,7 @@ class StarVoyagerEngine(
     private fun spawnAsteroid(difficulty: Float) {
         val a = asteroidPool.acquire() ?: return
         a.x = (Random.nextFloat() * 2f - 1f) * 0.26f
-        a.y = (Random.nextFloat() * 2f - 1f) * 0.22f
+        a.y = (Random.nextFloat() * 2f - 1f) * 0.20f
         a.z = 1.6f
         a.vx = (Random.nextFloat() * 2f - 1f) * 0.04f
         a.vy = (Random.nextFloat() * 2f - 1f) * 0.04f
@@ -590,7 +735,7 @@ class StarVoyagerEngine(
             else -> PickupType.MISSILES
         }
         p.x = x.coerceIn(-0.21f, 0.21f)
-        p.y = y.coerceIn(-0.18f, 0.22f)
+        p.y = y.coerceIn(-0.16f, 0.22f)
         p.z = z
         p.pulsePhase = 0f
         p.radius = 0.055f
@@ -607,16 +752,9 @@ class StarVoyagerEngine(
 
             when (e.type) {
                 EnemyType.FIGHTER -> {
-                    if (e.z > e.targetZ) {
-                        e.z -= forwardSpeed * 1.15f * dt
-                    } else {
-                        e.z -= forwardSpeed * 0.22f * dt
-                    }
-                    e.x += sin(e.phase) * 0.16f * dt + e.vx * dt * 0.3f
-                    e.x = e.x.coerceIn(-0.24f, 0.24f)
-                    e.y += cos(e.phase * 0.8f) * 0.08f * dt
-                    e.y = e.y.coerceIn(-0.20f, 0.24f)
-
+                    if (e.z > e.targetZ) e.z -= forwardSpeed * 1.15f * dt else e.z -= forwardSpeed * 0.22f * dt
+                    e.x = (e.x + sin(e.phase) * 0.16f * dt + e.vx * dt * 0.3f).coerceIn(-0.24f, 0.24f)
+                    e.y = (e.y + cos(e.phase * 0.8f) * 0.08f * dt).coerceIn(-0.18f, 0.22f)
                     e.shootTimer -= dt
                     if (e.shootTimer <= 0f && e.z > player.z + 0.12f) {
                         fireEnemyBullet(e, 0.95f + difficulty * 0.05f, Color(0xFFFF3D71), 11f)
@@ -624,14 +762,8 @@ class StarVoyagerEngine(
                     }
                 }
                 EnemyType.HEAVY -> {
-                    if (e.z > e.targetZ) {
-                        e.z -= forwardSpeed * 0.85f * dt
-                    } else {
-                        e.z -= forwardSpeed * 0.15f * dt
-                    }
-                    e.x += sin(e.phase * 0.6f) * 0.09f * dt
-                    e.x = e.x.coerceIn(-0.21f, 0.21f)
-
+                    if (e.z > e.targetZ) e.z -= forwardSpeed * 0.85f * dt else e.z -= forwardSpeed * 0.15f * dt
+                    e.x = (e.x + sin(e.phase * 0.6f) * 0.09f * dt).coerceIn(-0.21f, 0.21f)
                     e.shootTimer -= dt
                     if (e.shootTimer <= 0f && e.z > player.z + 0.15f) {
                         fireEnemyBullet(e, 0.9f, Color(0xFFFF6D00), 14f, offsetX = -0.025f)
@@ -640,56 +772,35 @@ class StarVoyagerEngine(
                     }
                 }
                 EnemyType.KAMIKAZE -> {
-                    val rushSpeed = forwardSpeed * 1.95f
-                    e.z -= rushSpeed * dt
-                    val dx = player.x - e.x
-                    val dy = player.y - e.y
-                    e.x += dx * min(1f, dt * 2.8f)
-                    e.y += dy * min(1f, dt * 2.8f)
+                    e.z -= forwardSpeed * 1.95f * dt
+                    e.x += (player.x - e.x) * min(1f, dt * 2.8f)
+                    e.y += (player.y - e.y) * min(1f, dt * 2.8f)
                 }
                 EnemyType.BOSS -> {
                     foundBoss = true
-                    if (e.z > e.targetZ) {
-                        e.z -= forwardSpeed * 0.7f * dt
-                    }
+                    if (e.z > e.targetZ) e.z -= forwardSpeed * 0.7f * dt
                     e.x = sin(e.phase * 0.55f) * 0.17f
                     e.y = -0.03f + cos(e.phase * 0.9f) * 0.06f
-
                     bossHealth = e.health
                     bossMaxHealth = e.maxHealth
-
                     e.shootTimer -= dt
                     if (e.shootTimer <= 0f) {
-                        // Spread volley
                         for (s in -1..1) {
-                            fireEnemyBullet(
-                                e,
-                                0.95f + difficulty * 0.04f,
-                                Color(0xFFFF1744),
-                                15f,
-                                offsetX = s * 0.045f,
-                                spreadVx = s * 0.11f
-                            )
+                            fireEnemyBullet(e, 0.95f + difficulty * 0.04f, Color(0xFFFF1744), 15f, offsetX = s * 0.045f, spreadVx = s * 0.11f)
                         }
                         e.shootTimer = max(0.75f, 1.35f - difficulty * 0.05f)
                     }
                 }
             }
 
-            if (e.z <= 0.03f) {
-                e.active = false
-            }
+            if (e.z <= 0.03f) e.active = false
         }
         bossActive = foundBoss
     }
 
     private fun fireEnemyBullet(
-        enemy: Enemy,
-        speed: Float,
-        color: Color,
-        damage: Float,
-        offsetX: Float = 0f,
-        spreadVx: Float = 0f
+        enemy: Enemy, speed: Float, color: Color, damage: Float,
+        offsetX: Float = 0f, spreadVx: Float = 0f
     ) {
         val sx = enemy.x + offsetX
         val sy = enemy.y
@@ -711,9 +822,7 @@ class StarVoyagerEngine(
             a.y += a.vy * dt
             a.rotation += a.rotSpeed * dt
             if (a.hitFlashTimer > 0f) a.hitFlashTimer -= dt
-            if (a.z <= 0.03f) {
-                a.active = false
-            }
+            if (a.z <= 0.03f) a.active = false
         }
     }
 
@@ -724,9 +833,7 @@ class StarVoyagerEngine(
             if (!p.active) continue
             p.z -= forwardSpeed * 0.9f * dt
             p.pulsePhase += dt * 6f
-            if (p.z <= 0.03f) {
-                p.active = false
-            }
+            if (p.z <= 0.03f) p.active = false
         }
     }
 
@@ -735,26 +842,19 @@ class StarVoyagerEngine(
         for (i in items.indices) {
             val b = items[i]
             if (!b.active) continue
-
             if (b.isPlayer && b.isMissile) {
-                // Homing missile steers toward nearest active enemy
                 val target = findNearestTarget(b.x, b.y, b.z)
                 if (target != null) {
-                    val dx = target.first - b.x
-                    val dy = target.second - b.y
-                    b.vx += dx * dt * 8f
-                    b.vy += dy * dt * 8f
+                    b.vx += (target.first - b.x) * dt * 8f
+                    b.vy += (target.second - b.y) * dt * 8f
                 }
-                // Missile exhaust spark
                 if (Random.nextFloat() < 0.55f) {
                     spawnParticle(b.x, b.y, b.z, 0f, 0f, -0.1f, 0.18f, 4f, Color(0xFFFFAB00))
                 }
             }
-
             b.x += b.vx * dt
             b.y += b.vy * dt
             b.z += (b.vz - (if (b.isPlayer) 0f else forwardSpeed * 0.4f)) * dt
-
             if (b.z > 1.75f || b.z < 0.02f || abs(b.x) > 0.8f || abs(b.y) > 0.8f) {
                 b.active = false
             }
@@ -763,20 +863,14 @@ class StarVoyagerEngine(
 
     private fun findNearestTarget(bx: Float, by: Float, bz: Float): Pair<Float, Float>? {
         var bestDist = Float.MAX_VALUE
-        var bestX = 0f
-        var bestY = 0f
-        var found = false
-
+        var bestX = 0f; var bestY = 0f; var found = false
         val enemies = enemyPool.items
         for (i in enemies.indices) {
             val e = enemies[i]
             if (!e.active || e.z < bz) continue
             val d = abs(e.x - bx) + abs(e.y - by) + (e.z - bz)
             if (d < bestDist) {
-                bestDist = d
-                bestX = e.x
-                bestY = e.y
-                found = true
+                bestDist = d; bestX = e.x; bestY = e.y; found = true
             }
         }
         return if (found) bestX to bestY else null
@@ -789,8 +883,7 @@ class StarVoyagerEngine(
             if (!p.active) continue
             p.life -= dt
             if (p.life <= 0f) {
-                p.active = false
-                continue
+                p.active = false; continue
             }
             p.x += p.vx * dt
             p.y += p.vy * dt
@@ -805,112 +898,74 @@ class StarVoyagerEngine(
         val asteroids = asteroidPool.items
         val pickups = pickupPool.items
 
-        // 1. Player bullets vs Enemies & Asteroids
         for (bi in bullets.indices) {
             val b = bullets[bi]
             if (!b.active) continue
-
             if (b.isPlayer) {
                 var hit = false
                 for (ei in enemies.indices) {
                     val e = enemies[ei]
                     if (!e.active) continue
                     val hitR = e.radius + b.radius
-                    if (abs(b.z - e.z) < 0.09f &&
-                        abs(b.x - e.x) < hitR &&
-                        abs(b.y - e.y) < hitR
-                    ) {
-                        b.active = false
-                        hit = true
-                        e.health -= b.damage
-                        e.hitFlashTimer = 0.08f
+                    if (abs(b.z - e.z) < 0.09f && abs(b.x - e.x) < hitR && abs(b.y - e.y) < hitR) {
+                        b.active = false; hit = true
+                        e.health -= b.damage; e.hitFlashTimer = 0.08f
                         spawnExplosion(b.x, b.y, b.z, count = 6, color = b.color, size = 5f)
-                        if (e.health <= 0f) {
-                            destroyEnemy(e)
-                        } else {
-                            soundEngine.playHit()
-                        }
+                        if (e.health <= 0f) destroyEnemy(e) else soundEngine.playHit()
                         break
                     }
                 }
                 if (hit) continue
-
                 for (ai in asteroids.indices) {
                     val a = asteroids[ai]
                     if (!a.active) continue
                     val hitR = a.radius + b.radius
-                    if (abs(b.z - a.z) < 0.08f &&
-                        abs(b.x - a.x) < hitR &&
-                        abs(b.y - a.y) < hitR
-                    ) {
+                    if (abs(b.z - a.z) < 0.08f && abs(b.x - a.x) < hitR && abs(b.y - a.y) < hitR) {
                         b.active = false
-                        a.health -= b.damage
-                        a.hitFlashTimer = 0.08f
+                        a.health -= b.damage; a.hitFlashTimer = 0.08f
                         spawnExplosion(b.x, b.y, b.z, count = 5, color = Color(0xFFFFD54F), size = 4f)
                         if (a.health <= 0f) {
                             a.active = false
-                            score += 40
+                            score += 40; runCredits += 5
                             soundEngine.playExplosion()
                             spawnExplosion(a.x, a.y, a.z, count = 18, color = Color(0xFFFF8F00), size = 8f)
-                            if (Random.nextFloat() < 0.22f) {
-                                spawnPickup(a.x, a.y, a.z)
-                            }
-                        } else {
-                            soundEngine.playHit()
-                        }
+                            if (Random.nextFloat() < 0.22f) spawnPickup(a.x, a.y, a.z)
+                        } else soundEngine.playHit()
                         break
                     }
                 }
             } else {
-                // Enemy bullet vs Player
-                if (abs(b.z - player.z) < 0.06f &&
-                    abs(b.x - player.x) < 0.045f &&
-                    abs(b.y - player.y) < 0.042f
-                ) {
+                if (abs(b.z - player.z) < 0.06f && abs(b.x - player.x) < 0.045f && abs(b.y - player.y) < 0.042f) {
                     b.active = false
                     damagePlayer(b.damage)
                 }
             }
         }
 
-        // 2. Enemies vs Player
         for (ei in enemies.indices) {
             val e = enemies[ei]
             if (!e.active) continue
-            if (abs(e.z - player.z) < 0.07f &&
-                abs(e.x - player.x) < e.radius + 0.04f &&
-                abs(e.y - player.y) < e.radius + 0.04f
-            ) {
+            if (abs(e.z - player.z) < 0.07f && abs(e.x - player.x) < e.radius + 0.04f && abs(e.y - player.y) < e.radius + 0.04f) {
                 val dmg = if (e.type == EnemyType.KAMIKAZE) 28f else 22f
-                if (e.type != EnemyType.BOSS) {
-                    destroyEnemy(e)
-                }
+                if (e.type != EnemyType.BOSS) destroyEnemy(e)
                 damagePlayer(dmg)
             }
         }
 
-        // 3. Asteroids vs Player
         for (ai in asteroids.indices) {
             val a = asteroids[ai]
             if (!a.active) continue
-            if (abs(a.z - player.z) < 0.07f &&
-                abs(a.x - player.x) < a.radius + 0.036f &&
-                abs(a.y - player.y) < a.radius + 0.036f
-            ) {
+            if (abs(a.z - player.z) < 0.07f && abs(a.x - player.x) < a.radius + 0.036f && abs(a.y - player.y) < a.radius + 0.036f) {
                 a.active = false
                 spawnExplosion(a.x, a.y, a.z, count = 18, color = Color(0xFFFF8F00), size = 7f)
                 damagePlayer(20f)
             }
         }
 
-        // 4. Pickups vs Player
         for (pi in pickups.indices) {
             val p = pickups[pi]
             if (!p.active) continue
-            if (abs(p.z - player.z) < 0.08f &&
-                abs(p.x - player.x) < p.radius + 0.055f &&
-                abs(p.y - player.y) < p.radius + 0.055f
-            ) {
+            if (abs(p.z - player.z) < 0.08f && abs(p.x - player.x) < p.radius + 0.055f && abs(p.y - player.y) < p.radius + 0.055f) {
                 p.active = false
                 applyPickup(p.type)
             }
@@ -920,13 +975,14 @@ class StarVoyagerEngine(
     private fun destroyEnemy(e: Enemy) {
         e.active = false
         soundEngine.playExplosion()
-        val pts = when (e.type) {
-            EnemyType.FIGHTER -> 100
-            EnemyType.KAMIKAZE -> 130
-            EnemyType.HEAVY -> 260
-            EnemyType.BOSS -> 1500
+        val (pts, cr) = when (e.type) {
+            EnemyType.FIGHTER -> 100 to 15
+            EnemyType.KAMIKAZE -> 130 to 20
+            EnemyType.HEAVY -> 260 to 35
+            EnemyType.BOSS -> 1500 to 200
         }
         score += pts
+        runCredits += cr
 
         val count = if (e.type == EnemyType.BOSS) 65 else 24
         val color = when (e.type) {
@@ -940,7 +996,7 @@ class StarVoyagerEngine(
         if (e.type == EnemyType.BOSS) {
             bossActive = false
             shakeIntensity = 18f
-            statusBannerText = "BOSS DEFEATED +1500"
+            statusBannerText = "BOSS DEFEATED +1500 • +200 CR"
             statusBannerTimer = 2.8f
             spawnPickup(e.x, e.y, e.z)
         } else if (Random.nextFloat() < 0.25f) {
@@ -951,34 +1007,28 @@ class StarVoyagerEngine(
     private fun applyPickup(type: PickupType) {
         soundEngine.playPickup()
         score += 50
+        runCredits += 10
         statusBannerText = type.label
         statusBannerTimer = 2.0f
 
         when (type) {
-            PickupType.HEALTH -> {
-                player.health = min(player.maxHealth, player.health + 30f)
-            }
-            PickupType.SHIELD -> {
-                player.shield = min(player.maxShield, player.shield + 50f)
-            }
-            PickupType.DOUBLE_LASER -> {
-                player.weaponType = WeaponType.DOUBLE_LASER
-                player.weaponTimer = 18f
-            }
-            PickupType.TRIPLE_LASER -> {
-                player.weaponType = WeaponType.TRIPLE_LASER
-                player.weaponTimer = 18f
-            }
-            PickupType.MISSILES -> {
-                player.weaponType = WeaponType.MISSILES
-                player.weaponTimer = 16f
-            }
+            PickupType.HEALTH -> player.health = min(player.maxHealth, player.health + 30f)
+            PickupType.SHIELD -> player.shield = min(player.maxShield, player.shield + 50f)
+            PickupType.DOUBLE_LASER -> { player.weaponType = WeaponType.DOUBLE_LASER; player.weaponTimer = 18f }
+            PickupType.TRIPLE_LASER -> { player.weaponType = WeaponType.TRIPLE_LASER; player.weaponTimer = 18f }
+            PickupType.MISSILES -> { player.weaponType = WeaponType.MISSILES; player.weaponTimer = 16f }
         }
         spawnExplosion(player.x, player.y, player.z, count = 14, color = Color(0xFF00E5FF), size = 6f)
     }
 
     private fun damagePlayer(amount: Float) {
-        if (player.invulnerableTimer > 0f) return
+        if (player.invulnerableTimer > 0f || player.activeShieldTimer > 0f) {
+            if (player.activeShieldTimer > 0f) {
+                soundEngine.playHit()
+                spawnExplosion(player.x, player.y, player.z, count = 10, color = Color(0xFF00E5FF), size = 6f)
+            }
+            return
+        }
         soundEngine.playHit()
         player.invulnerableTimer = 0.35f
         player.hitFlashTimer = 0.2f
@@ -995,10 +1045,7 @@ class StarVoyagerEngine(
         }
 
         spawnExplosion(player.x, player.y, player.z, count = 12, color = Color(0xFFFF5252), size = 6f)
-
-        if (player.health <= 0f) {
-            triggerGameOver()
-        }
+        if (player.health <= 0f) triggerGameOver()
     }
 
     private fun triggerGameOver() {
@@ -1006,13 +1053,13 @@ class StarVoyagerEngine(
         spawnExplosion(player.x, player.y, player.z, count = 50, color = Color(0xFFFF6D00), size = 11f)
         isFiringInput = false
         isBoostInput = false
-        isNewHighScore = highScoreManager.saveRunStats(score, distanceKm, planetsCrossed)
+        isNewHighScore = highScoreManager.saveRunStats(score, distanceKm, planetsCrossed, runCredits)
         highScore = highScoreManager.getHighScore()
+        totalCredits = highScoreManager.getCredits()
         gameState = GameState.GAME_OVER
     }
 
     private fun spawnExplosion(x: Float, y: Float, z: Float, count: Int, color: Color, size: Float) {
-        // Shockwave ring
         val ring = particlePool.acquire()
         if (ring != null) {
             ring.x = x; ring.y = y; ring.z = z
@@ -1026,9 +1073,7 @@ class StarVoyagerEngine(
             val p = particlePool.acquire() ?: break
             val angle = Random.nextFloat() * 6.283f
             val speed = 0.12f + Random.nextFloat() * 0.42f
-            p.x = x
-            p.y = y
-            p.z = z
+            p.x = x; p.y = y; p.z = z
             p.vx = cos(angle) * speed
             p.vy = sin(angle) * speed
             p.vz = (Random.nextFloat() * 2f - 1f) * 0.2f
@@ -1041,23 +1086,25 @@ class StarVoyagerEngine(
     }
 
     private fun spawnParticle(
-        x: Float, y: Float, z: Float,
-        vx: Float, vy: Float, vz: Float,
+        x: Float, y: Float, z: Float, vx: Float, vy: Float, vz: Float,
         life: Float, size: Float, color: Color
     ) {
         val p = particlePool.acquire() ?: return
         p.x = x; p.y = y; p.z = z
         p.vx = vx; p.vy = vy; p.vz = vz
         p.maxLife = life; p.life = life
-        p.size = size
-        p.color = color
-        p.isRing = false
+        p.size = size; p.color = color; p.isRing = false
     }
 
     private fun syncHud() {
         hudHealth = player.health
         hudShield = player.shield
+        hudMaxShield = player.maxShield
         hudBoostEnergy = player.boostEnergy
+        hudMaxBoostEnergy = player.maxBoostEnergy
+        hudShieldReady = player.shieldCooldown <= 0f && player.activeShieldTimer <= 0f
+        hudShieldCooldown = player.shieldCooldown
+        hudActiveShield = player.activeShieldTimer > 0f
         hudWeaponType = player.weaponType
         hudWeaponTimeLeft = player.weaponTimer
     }
