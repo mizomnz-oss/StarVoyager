@@ -4,208 +4,154 @@ import androidx.compose.ui.graphics.Color
 
 enum class GameState {
     START,
-    HANGAR,
+    GARAGE,
+    COUNTDOWN,
     PLAYING,
     PAUSED,
-    GAME_OVER
+    RACE_FINISH
 }
 
-enum class WeaponType(val label: String) {
-    SINGLE_LASER("LASER"),
-    DOUBLE_LASER("2X LASER"),
-    TRIPLE_LASER("3X LASER"),
-    MISSILES("MISSILES")
+enum class CarPaint(val label: String, val primary: Color, val accent: Color) {
+    CYBER_CYAN("CYBER CYAN", Color(0xFF00E5FF), Color(0xFF0091EA)),
+    INFERNO_RED("INFERNO RED", Color(0xFFFF1744), Color(0xFFFF6D00)),
+    SOLAR_GOLD("SOLAR GOLD", Color(0xFFFFD54F), Color(0xFFFF8F00)),
+    PLASMA_VIOLET("PLASMA VIOLET", Color(0xFFD500F9), Color(0xFF651FFF))
 }
 
-enum class EnemyType {
-    FIGHTER,
-    HEAVY,
-    KAMIKAZE,
-    BOSS
-}
-
-enum class PlanetType {
-    EARTH_LIKE,
-    MARS_LIKE,
-    RINGED,
-    GAS_GIANT,
-    ICE_PLANET
-}
-
-enum class PickupType(val label: String) {
-    HEALTH("REPAIR +30"),
-    SHIELD("SHIELD +50"),
-    DOUBLE_LASER("DOUBLE LASER"),
-    TRIPLE_LASER("TRIPLE LASER"),
-    MISSILES("HOMING MISSILES")
-}
-
-class PlayerShip {
-    var x: Float = 0f
-    var y: Float = 0.21f
-    val z: Float = 0.16f
-
-    var targetX: Float = 0f
-    var targetY: Float = 0.21f
-
-    var vx: Float = 0f
-    var vy: Float = 0f
-    var tiltAngle: Float = 0f
-    var pitchOffset: Float = 0f
-
-    var health: Float = 100f
-    var maxHealth: Float = 100f
-    var shield: Float = 40f
-    var maxShield: Float = 100f
-    var activeShieldTimer: Float = 0f
-    var shieldCooldown: Float = 0f
-
-    var boostEnergy: Float = 100f
-    var maxBoostEnergy: Float = 100f
-    var isBoosting: Boolean = false
-    var padBoostTimer: Float = 0f
-
-    var weaponType: WeaponType = WeaponType.SINGLE_LASER
-    var weaponTimer: Float = 0f
-    var fireCooldown: Float = 0f
-    var invulnerableTimer: Float = 0f
-    var hitFlashTimer: Float = 0f
-    var enginePhase: Float = 0f
-
-    fun reset(shieldCap: Float, boostCap: Float) {
-        x = 0f
-        y = 0.21f
-        targetX = 0f
-        targetY = 0.21f
-        vx = 0f
-        vy = 0f
-        tiltAngle = 0f
-        pitchOffset = 0f
-        health = 100f
-        maxHealth = 100f
-        maxShield = shieldCap
-        shield = shieldCap * 0.45f
-        activeShieldTimer = 0f
-        shieldCooldown = 0f
-        maxBoostEnergy = boostCap
-        boostEnergy = boostCap
-        isBoosting = false
-        padBoostTimer = 0f
-        weaponType = WeaponType.SINGLE_LASER
-        weaponTimer = 0f
-        fireCooldown = 0f
-        invulnerableTimer = 0f
-        hitFlashTimer = 0f
-        enginePhase = 0f
-    }
-}
-
-class Bullet : Poolable {
-    override var active: Boolean = false
-    var x: Float = 0f
-    var y: Float = 0f
-    var z: Float = 0f
-    var vx: Float = 0f
-    var vy: Float = 0f
-    var vz: Float = 0f
-    var isPlayer: Boolean = true
-    var isMissile: Boolean = false
-    var damage: Float = 15f
-    var color: Color = Color(0xFF00F0FF)
-    var radius: Float = 0.03f
-}
-
-class Particle : Poolable {
-    override var active: Boolean = false
-    var x: Float = 0f
-    var y: Float = 0f
-    var z: Float = 0f
-    var vx: Float = 0f
-    var vy: Float = 0f
-    var vz: Float = 0f
-    var life: Float = 0f
-    var maxLife: Float = 0.5f
-    var size: Float = 6f
-    var color: Color = Color.White
-    var isRing: Boolean = false
-}
-
-class Star {
-    var x: Float = 0f
-    var y: Float = 0f
-    var z: Float = 1f
-    var prevZ: Float = 1f
-    var brightness: Float = 1f
-    var color: Color = Color.White
-}
-
-class Enemy : Poolable {
-    override var active: Boolean = false
-    var type: EnemyType = EnemyType.FIGHTER
-    var x: Float = 0f
-    var y: Float = 0f
-    var z: Float = 1f
-    var vx: Float = 0f
-    var vy: Float = 0f
-    var vz: Float = 0f
-    var health: Float = 30f
-    var maxHealth: Float = 30f
-    var shootTimer: Float = 1f
-    var phase: Float = 0f
-    var hitFlashTimer: Float = 0f
-    var radius: Float = 0.08f
-    var targetZ: Float = 0.48f
-}
-
-class Asteroid : Poolable {
-    override var active: Boolean = false
-    var x: Float = 0f
-    var y: Float = 0f
-    var z: Float = 1f
-    var vx: Float = 0f
-    var vy: Float = 0f
-    var vz: Float = 0f
-    var rotation: Float = 0f
-    var rotSpeed: Float = 1f
-    var radius: Float = 0.09f
-    var health: Float = 30f
-    var maxHealth: Float = 30f
-    var hitFlashTimer: Float = 0f
-    val vertexOffsets: FloatArray = FloatArray(8) { 1f }
-}
-
-class Planet : Poolable {
-    override var active: Boolean = false
-    var name: String = "Terra Nova"
-    var type: PlanetType = PlanetType.EARTH_LIKE
-    var x: Float = 0f
-    var y: Float = 0f
-    var z: Float = 1.6f
-    var radius: Float = 0.35f
-    var crossed: Boolean = false
-    var rotation: Float = 0f
-    var primaryColor: Color = Color(0xFF1E88E5)
-    var secondaryColor: Color = Color(0xFF43A047)
-    var atmosphereColor: Color = Color(0xFF64B5F6)
-}
-
-class Pickup : Poolable {
-    override var active: Boolean = false
-    var type: PickupType = PickupType.HEALTH
-    var x: Float = 0f
-    var y: Float = 0f
-    var z: Float = 1f
-    var pulsePhase: Float = 0f
-    var radius: Float = 0.065f
+enum class TrackTheme(
+    val title: String,
+    val skyTop: Color,
+    val skyBottom: Color,
+    val roadDark: Color,
+    val roadLight: Color,
+    val railColor: Color,
+    val curbA: Color,
+    val curbB: Color
+) {
+    NEBULA_CIRCUIT(
+        "NEBULA CIRCUIT",
+        Color(0xFF040818), Color(0xFF14183E),
+        Color(0xFF141B2D), Color(0xFF1B243B),
+        Color(0xFF00E5FF), Color(0xFF00E5FF), Color(0xFF0D253F)
+    ),
+    KRONOS_RINGWAY(
+        "KRONOS RINGWAY",
+        Color(0xFF120618), Color(0xFF2B1033),
+        Color(0xFF1D1528), Color(0xFF271C36),
+        Color(0xFFFFAB00), Color(0xFFFFAB00), Color(0xFF331B3F)
+    ),
+    HYPERION_SPEEDWAY(
+        "HYPERION SPEEDWAY",
+        Color(0xFF041418), Color(0xFF0A2E36),
+        Color(0xFF112228), Color(0xFF172E36),
+        Color(0xFF00FFAA), Color(0xFF00FFAA), Color(0xFF103838)
+    )
 }
 
 /**
- * Glowing turbo speed pad or energy ring gate on the 3D space track (Space Racing 3D style).
+ * A single slice of the pseudo-3D curving & hilly space highway.
  */
-class TrackPad : Poolable {
+class TrackSegment {
+    var index: Int = 0
+    var curve: Float = 0f       // Horizontal curvature (-1.0 left .. +1.0 right)
+    var hill: Float = 0f        // Vertical slope/elevation
+    var hasTurboPad: Boolean = false
+    var turboPadLane: Float = 0f // -0.55..0.55
+    var hasGate: Boolean = false
+    var hasFinishLine: Boolean = false
+    var hasPickup: Boolean = false
+    var pickupLane: Float = 0f
+    var pickupTaken: Boolean = false
+}
+
+class PlayerCar {
+    var trackZ: Float = 0f      // Distance along track (world units)
+    var laneX: Float = 0f       // -1.0 (left edge) .. +1.0 (right edge)
+    var speed: Float = 0f       // Current forward speed (world units/sec)
+    var steerInput: Float = 0f  // -1..1
+    var steerAngle: Float = 0f  // Visual body roll/drift angle
+    var driftSparkTimer: Float = 0f
+
+    var nitro: Float = 100f
+    var maxNitro: Float = 100f
+    var isNitroActive: Boolean = false
+    var turboPadTimer: Float = 0f
+
+    var shieldTimer: Float = 0f
+    var shieldCooldown: Float = 0f
+    var missileAmmo: Int = 3
+    var maxMissileAmmo: Int = 5
+    var missileCooldown: Float = 0f
+
+    var hitStunTimer: Float = 0f
+    var exhaustPhase: Float = 0f
+
+    fun reset(maxNitroCap: Float) {
+        trackZ = 0f
+        laneX = 0f
+        speed = 0f
+        steerInput = 0f
+        steerAngle = 0f
+        driftSparkTimer = 0f
+        maxNitro = maxNitroCap
+        nitro = maxNitroCap
+        isNitroActive = false
+        turboPadTimer = 0f
+        shieldTimer = 0f
+        shieldCooldown = 0f
+        missileAmmo = 3
+        missileCooldown = 0f
+        hitStunTimer = 0f
+        exhaustPhase = 0f
+    }
+}
+
+class RivalCar : Poolable {
+    override var active: Boolean = false
+    var name: String = "VIPER"
+    var trackZ: Float = 0f
+    var laneX: Float = 0f
+    var targetLaneX: Float = 0f
+    var speed: Float = 0f
+    var baseSpeed: Float = 80f
+    var primaryColor: Color = Color(0xFFFF5252)
+    var accentColor: Color = Color(0xFFFFAB00)
+    var spinOutTimer: Float = 0f
+    var laneChangeTimer: Float = 1f
+}
+
+class RaceMissile : Poolable {
+    override var active: Boolean = false
+    var trackZ: Float = 0f
+    var laneX: Float = 0f
+    var speed: Float = 220f
+}
+
+class SpeedParticle : Poolable {
     override var active: Boolean = false
     var x: Float = 0f
-    var z: Float = 1.5f
-    var isGate: Boolean = false
-    var triggered: Boolean = false
+    var y: Float = 0f
+    var vx: Float = 0f
+    var vy: Float = 0f
+    var life: Float = 0f
+    var maxLife: Float = 0.4f
+    var size: Float = 5f
+    var color: Color = Color(0xFF00E5FF)
+}
+
+class SpaceStar {
+    var x: Float = 0f // -1..1
+    var y: Float = 0f // 0..1 (sky area)
+    var z: Float = 1f
+    var brightness: Float = 1f
+}
+
+class SkyPlanet {
+    var name: String = "KRONOS"
+    var x: Float = 0f
+    var y: Float = 0.2f
+    var radius: Float = 48f
+    var colorA: Color = Color(0xFF1E88E5)
+    var colorB: Color = Color(0xFF0D47A1)
+    var hasRing: Boolean = false
 }

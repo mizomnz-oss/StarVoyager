@@ -1,6 +1,5 @@
 package com.starvoyager.game
 
-import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -14,21 +13,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.starvoyager.game.audio.SoundEngine
 import com.starvoyager.game.data.HighScoreManager
+import com.starvoyager.game.game.GalacticRacerEngine
 import com.starvoyager.game.game.GameState
-import com.starvoyager.game.game.StarVoyagerEngine
-import com.starvoyager.game.ui.GameCanvasRenderer
-import com.starvoyager.game.ui.GameOverOverlay
-import com.starvoyager.game.ui.HangarOverlay
+import com.starvoyager.game.ui.CountdownOverlay
+import com.starvoyager.game.ui.GalacticRacerRenderer
+import com.starvoyager.game.ui.GarageOverlay
 import com.starvoyager.game.ui.PauseOverlay
-import com.starvoyager.game.ui.PlayingHud
+import com.starvoyager.game.ui.RaceFinishOverlay
+import com.starvoyager.game.ui.RacingHud
 import com.starvoyager.game.ui.StartOverlay
 
 class MainActivity : ComponentActivity() {
@@ -49,7 +47,7 @@ class MainActivity : ComponentActivity() {
         highScoreManager = HighScoreManager(applicationContext)
 
         setContent {
-            StarVoyagerScreen(
+            GalacticRacerScreen(
                 soundEngine = soundEngine,
                 highScoreManager = highScoreManager
             )
@@ -63,16 +61,12 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun StarVoyagerScreen(
+fun GalacticRacerScreen(
     soundEngine: SoundEngine,
     highScoreManager: HighScoreManager
 ) {
-    val context = LocalContext.current
-    val shipBitmap = remember {
-        BitmapFactory.decodeResource(context.resources, R.drawable.valkyrie_ship).asImageBitmap()
-    }
-    val engine = remember { StarVoyagerEngine(soundEngine, highScoreManager) }
-    val renderer = remember(shipBitmap) { GameCanvasRenderer(shipBitmap) }
+    val engine = remember { GalacticRacerEngine(soundEngine, highScoreManager) }
+    val renderer = remember { GalacticRacerRenderer() }
 
     LaunchedEffect(Unit) {
         var lastFrameMs = withFrameMillis { it }
@@ -92,9 +86,7 @@ fun StarVoyagerScreen(
                 .pointerInput(Unit) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
-                        val dxNorm = (dragAmount.x / size.width) * 0.56f
-                        val dyNorm = (dragAmount.y / size.width) * 0.56f
-                        engine.movePlayerByScreenDelta(dxNorm, dyNorm)
+                        engine.dragSteerDelta += (dragAmount.x / size.width) * 14f
                     }
                 }
         ) {
@@ -107,13 +99,17 @@ fun StarVoyagerScreen(
 
         when (engine.gameState) {
             GameState.START -> StartOverlay(engine)
-            GameState.HANGAR -> HangarOverlay(engine)
-            GameState.PLAYING -> PlayingHud(engine)
+            GameState.GARAGE -> GarageOverlay(engine)
+            GameState.COUNTDOWN -> {
+                RacingHud(engine)
+                CountdownOverlay(engine)
+            }
+            GameState.PLAYING -> RacingHud(engine)
             GameState.PAUSED -> {
-                PlayingHud(engine)
+                RacingHud(engine)
                 PauseOverlay(engine)
             }
-            GameState.GAME_OVER -> GameOverOverlay(engine)
+            GameState.RACE_FINISH -> RaceFinishOverlay(engine)
         }
     }
 }
