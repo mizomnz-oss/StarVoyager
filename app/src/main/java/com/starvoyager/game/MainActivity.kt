@@ -23,7 +23,7 @@ import com.starvoyager.game.game.GalacticRacerEngine
 import com.starvoyager.game.game.GameState
 import com.starvoyager.game.ui.CountdownOverlay
 import com.starvoyager.game.ui.GalacticRacerRenderer
-import com.starvoyager.game.ui.GarageOverlay
+import com.starvoyager.game.ui.LockerOverlay
 import com.starvoyager.game.ui.PauseOverlay
 import com.starvoyager.game.ui.RaceFinishOverlay
 import com.starvoyager.game.ui.RacingHud
@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
         highScoreManager = HighScoreManager(applicationContext)
 
         setContent {
-            GalacticRacerScreen(
+            GalacticRunnerScreen(
                 soundEngine = soundEngine,
                 highScoreManager = highScoreManager
             )
@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun GalacticRacerScreen(
+fun GalacticRunnerScreen(
     soundEngine: SoundEngine,
     highScoreManager: HighScoreManager
 ) {
@@ -87,6 +87,11 @@ fun GalacticRacerScreen(
                     detectDragGestures { change, dragAmount ->
                         change.consume()
                         engine.dragSteerDelta += (dragAmount.x / size.width) * 14f
+                        if (dragAmount.y < -28f) {
+                            engine.jump()
+                        } else if (dragAmount.y > 28f) {
+                            engine.slide()
+                        }
                     }
                 }
         ) {
@@ -99,7 +104,7 @@ fun GalacticRacerScreen(
 
         when (engine.gameState) {
             GameState.START -> StartOverlay(engine)
-            GameState.GARAGE -> GarageOverlay(engine)
+            GameState.LOCKER -> LockerOverlay(engine)
             GameState.COUNTDOWN -> {
                 RacingHud(engine)
                 CountdownOverlay(engine)

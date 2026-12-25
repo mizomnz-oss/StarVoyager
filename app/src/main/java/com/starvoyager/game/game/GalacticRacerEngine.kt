@@ -34,16 +34,16 @@ class GalacticRacerEngine(
         private set
     var selectedTrackIndex by mutableIntStateOf(highScoreManager.getSelectedTrackIndex())
         private set
-    var selectedPaintIndex by mutableIntStateOf(highScoreManager.getSelectedPaintIndex())
+    var selectedSuitIndex by mutableIntStateOf(highScoreManager.getSelectedPaintIndex())
         private set
 
     val currentTrackTheme: TrackTheme
         get() = TrackTheme.entries[selectedTrackIndex % TrackTheme.entries.size]
-    val currentCarPaint: CarPaint
-        get() = CarPaint.entries[selectedPaintIndex % CarPaint.entries.size]
+    val currentSuitStyle: SuitStyle
+        get() = SuitStyle.entries[selectedSuitIndex % SuitStyle.entries.size]
 
     // Race HUD State
-    var displayKmh by mutableIntStateOf(0)
+    var displaySpeed by mutableIntStateOf(0)
         private set
     var currentRank by mutableIntStateOf(12)
         private set
@@ -56,11 +56,9 @@ class GalacticRacerEngine(
     var bannerText by mutableStateOf<String?>(null)
         private set
 
-    var hudNitro by mutableFloatStateOf(100f)
+    var hudSprint by mutableFloatStateOf(100f)
         private set
-    var hudMaxNitro by mutableFloatStateOf(100f)
-        private set
-    var hudMissiles by mutableIntStateOf(3)
+    var hudMaxSprint by mutableFloatStateOf(100f)
         private set
     var hudShieldReady by mutableStateOf(true)
         private set
@@ -69,7 +67,7 @@ class GalacticRacerEngine(
     var hudShieldCooldown by mutableFloatStateOf(0f)
         private set
 
-    // Career / Garage State
+    // Career / Locker State
     var totalCredits by mutableIntStateOf(highScoreManager.getCredits())
         private set
     var bestRank by mutableIntStateOf(highScoreManager.getBestRank())
@@ -83,9 +81,9 @@ class GalacticRacerEngine(
 
     var speedLevel by mutableIntStateOf(highScoreManager.getSpeedLevel())
         private set
-    var handlingLevel by mutableIntStateOf(highScoreManager.getHandlingLevel())
+    var agilityLevel by mutableIntStateOf(highScoreManager.getHandlingLevel())
         private set
-    var nitroLevel by mutableIntStateOf(highScoreManager.getNitroLevel())
+    var sprintLevel by mutableIntStateOf(highScoreManager.getNitroLevel())
         private set
     var armorLevel by mutableIntStateOf(highScoreManager.getArmorLevel())
         private set
@@ -98,10 +96,9 @@ class GalacticRacerEngine(
         private set
 
     // World & Entities
-    val player = PlayerCar()
+    val player = PlayerRunner()
     val segments = Array(LAP_SEGMENTS) { TrackSegment().apply { index = it } }
-    val rivalPool = ObjectPool(RIVAL_COUNT) { RivalCar() }
-    val missilePool = ObjectPool(12) { RaceMissile() }
+    val rivalPool = ObjectPool(RIVAL_COUNT) { RivalRunner() }
     val particlePool = ObjectPool(140) { SpeedParticle() }
     val stars = Array(110) { SpaceStar() }
     val skyPlanets = Array(3) { SkyPlanet() }
@@ -110,7 +107,7 @@ class GalacticRacerEngine(
     var isSteerLeft: Boolean = false
     var isSteerRight: Boolean = false
     var dragSteerDelta: Float = 0f
-    var isNitroInput: Boolean = false
+    var isSprintInput: Boolean = false
 
     private var countdownTimer: Float = 3.2f
     private var lastCountdownBeep: Int = 4
@@ -166,37 +163,50 @@ class GalacticRacerEngine(
             s.hasTurboPad = false
             s.hasPickup = false
             s.pickupTaken = false
+            s.obstacleType = null
+            s.obstacleHit = false
 
-            // Design thrilling turns & elevation hills
             s.curve = when {
-                i in 0..35 -> 0f // Launch straight
-                i in 36..105 -> 0.58f * sin(((i - 36) / 70f) * Math.PI).toFloat() // Sweeping right
-                i in 106..145 -> 0f // Straight
-                i in 146..225 -> -0.78f * sin(((i - 146) / 80f) * Math.PI).toFloat() // Sharp left
-                i in 226..300 -> 0.65f * sin(((i - 226) / 37f) * Math.PI).toFloat() // S-chicane
-                i in 301..350 -> 0f // Speed straight
-                i in 351..445 -> (-0.85f + offset * 0.05f) * sin(((i - 351) / 95f) * Math.PI).toFloat() // Long banked hairpin
-                i in 446..495 -> 0.50f * sin(((i - 446) / 50f) * Math.PI).toFloat() // Final right bend
-                else -> 0f // Final sprint to finish line
-            }
-
-            s.hill = when {
-                i in 40..120 -> 0.38f * sin(((i - 40) / 80f) * Math.PI).toFloat() // Climb
-                i in 160..240 -> -0.45f * sin(((i - 160) / 80f) * Math.PI).toFloat() // Plunge
-                i in 300..380 -> 0.42f * sin(((i - 300) / 80f) * Math.PI).toFloat() // Crest
-                i in 410..480 -> -0.35f * sin(((i - 410) / 70f) * Math.PI).toFloat() // Dip into final straight
+                i in 0..35 -> 0f
+                i in 36..105 -> 0.56f * sin(((i - 36) / 70f) * Math.PI).toFloat()
+                i in 106..145 -> 0f
+                i in 146..225 -> -0.74f * sin(((i - 146) / 80f) * Math.PI).toFloat()
+                i in 226..300 -> 0.62f * sin(((i - 226) / 37f) * Math.PI).toFloat()
+                i in 301..350 -> 0f
+                i in 351..445 -> (-0.80f + offset * 0.05f) * sin(((i - 351) / 95f) * Math.PI).toFloat()
+                i in 446..495 -> 0.48f * sin(((i - 446) / 50f) * Math.PI).toFloat()
                 else -> 0f
             }
 
-            // Place Turbo Pads on key straights & corner exits
+            s.hill = when {
+                i in 40..120 -> 0.36f * sin(((i - 40) / 80f) * Math.PI).toFloat()
+                i in 160..240 -> -0.42f * sin(((i - 160) / 80f) * Math.PI).toFloat()
+                i in 300..380 -> 0.40f * sin(((i - 300) / 80f) * Math.PI).toFloat()
+                i in 410..480 -> -0.34f * sin(((i - 410) / 70f) * Math.PI).toFloat()
+                else -> 0f
+            }
+
             if (i % 48 == 28 && i > 20) {
                 s.hasTurboPad = true
                 s.turboPadLane = ((i / 48) % 3 - 1) * 0.48f
             }
-            // Place Energy / Missile Pickups
-            if (i % 72 == 42 && i > 30) {
+            if (i % 66 == 40 && i > 30) {
                 s.hasPickup = true
-                s.pickupLane = (((i / 72) % 3) - 1) * -0.45f
+                s.pickupLane = (((i / 66) % 3) - 1) * -0.45f
+            }
+            // Place rhythmic Jump/Slide/Dodge obstacles
+            if (i > 25 && i % 34 == 16 && !s.hasTurboPad) {
+                val kind = (i / 34) % 3
+                s.obstacleType = when (kind) {
+                    0 -> ObstacleType.LOW_HURDLE
+                    1 -> ObstacleType.HIGH_LASER
+                    else -> ObstacleType.FULL_BLOCKADE
+                }
+                s.obstacleLane = if (s.obstacleType == ObstacleType.FULL_BLOCKADE) {
+                    ((i / 34) % 3 - 1) * 0.52f
+                } else {
+                    0f // Spans track center so jump or slide clears it
+                }
             }
         }
     }
@@ -208,35 +218,34 @@ class GalacticRacerEngine(
         buildTrack(currentTrackTheme)
     }
 
-    fun selectPaint(index: Int) {
+    fun selectSuit(index: Int) {
         soundEngine.playBeep()
-        selectedPaintIndex = index % CarPaint.entries.size
-        highScoreManager.setSelectedPaintIndex(selectedPaintIndex)
+        selectedSuitIndex = index % SuitStyle.entries.size
+        highScoreManager.setSelectedPaintIndex(selectedSuitIndex)
     }
 
     fun startRace() {
         soundEngine.playBeep()
         buildTrack(currentTrackTheme)
-        val maxNitroCap = 100f + (nitroLevel - 1) * 25f
-        player.reset(maxNitroCap)
+        val maxSprintCap = 100f + (sprintLevel - 1) * 25f
+        player.reset(maxSprintCap)
 
         rivalPool.clearAll()
-        missilePool.clearAll()
         particlePool.clearAll()
 
-        // Spawn 11 rival hyper-cars ahead on the starting grid
         for (i in 0 until RIVAL_COUNT) {
             val r = rivalPool.acquire() ?: break
             r.name = rivalNames[i % rivalNames.size]
             val cPair = rivalColors[i % rivalColors.size]
             r.primaryColor = cPair.first
             r.accentColor = cPair.second
-            r.trackZ = 14f + i * 11f
+            r.trackZ = 14f + i * 10f
             r.laneX = if (i % 2 == 0) -0.42f else 0.42f
             r.targetLaneX = r.laneX
-            r.baseSpeed = 72f + i * 3.8f + (selectedTrackIndex * 4f)
+            r.baseSpeed = 58f + i * 3.0f + (selectedTrackIndex * 3f)
             r.speed = 0f
-            r.spinOutTimer = 0f
+            r.runPhase = Random.nextFloat() * 6.28f
+            r.stumbleTimer = 0f
             r.laneChangeTimer = 1f + Random.nextFloat() * 2f
         }
 
@@ -252,7 +261,7 @@ class GalacticRacerEngine(
         isSteerLeft = false
         isSteerRight = false
         dragSteerDelta = 0f
-        isNitroInput = false
+        isSprintInput = false
 
         countdownTimer = 3.2f
         lastCountdownBeep = 4
@@ -261,16 +270,24 @@ class GalacticRacerEngine(
         gameState = GameState.COUNTDOWN
     }
 
-    fun fireMissile() {
+    fun jump() {
         if (gameState != GameState.PLAYING) return
-        if (player.missileAmmo <= 0 || player.missileCooldown > 0f) return
-        val m = missilePool.acquire() ?: return
-        m.trackZ = player.trackZ + 4f
-        m.laneX = player.laneX
-        m.speed = max(210f, player.speed + 95f)
-        player.missileAmmo--
-        player.missileCooldown = 0.45f
-        soundEngine.playMissile()
+        if (player.isGrounded) {
+            player.isGrounded = false
+            player.slideTimer = 0f
+            player.jumpVy = 3.5f + (agilityLevel - 1) * 0.15f
+            soundEngine.playLaser()
+        }
+    }
+
+    fun slide() {
+        if (gameState != GameState.PLAYING) return
+        if (!player.isGrounded) {
+            // Quick drop into slide!
+            player.jumpVy = min(player.jumpVy, -4.5f)
+        }
+        player.slideTimer = 0.68f
+        soundEngine.playBeep()
     }
 
     fun activateShield() {
@@ -289,7 +306,7 @@ class GalacticRacerEngine(
             soundEngine.playBeep()
             isSteerLeft = false
             isSteerRight = false
-            isNitroInput = false
+            isSprintInput = false
             gameState = GameState.PAUSED
         }
     }
@@ -301,12 +318,12 @@ class GalacticRacerEngine(
         }
     }
 
-    fun openGarage() {
+    fun openLocker() {
         soundEngine.playBeep()
-        gameState = GameState.GARAGE
+        gameState = GameState.LOCKER
     }
 
-    fun closeGarage() {
+    fun closeLocker() {
         soundEngine.playBeep()
         gameState = GameState.START
     }
@@ -315,7 +332,7 @@ class GalacticRacerEngine(
         soundEngine.playBeep()
         isSteerLeft = false
         isSteerRight = false
-        isNitroInput = false
+        isSprintInput = false
         gameState = GameState.START
     }
 
@@ -334,20 +351,20 @@ class GalacticRacerEngine(
         }
     }
 
-    fun upgradeHandling() {
-        val c = upgradeCost(handlingLevel)
-        if (handlingLevel < 5 && totalCredits >= c) {
+    fun upgradeAgility() {
+        val c = upgradeCost(agilityLevel)
+        if (agilityLevel < 5 && totalCredits >= c) {
             totalCredits -= c; highScoreManager.setCredits(totalCredits)
-            handlingLevel++; highScoreManager.setHandlingLevel(handlingLevel)
+            agilityLevel++; highScoreManager.setHandlingLevel(agilityLevel)
             soundEngine.playPickup()
         }
     }
 
-    fun upgradeNitro() {
-        val c = upgradeCost(nitroLevel)
-        if (nitroLevel < 5 && totalCredits >= c) {
+    fun upgradeSprint() {
+        val c = upgradeCost(sprintLevel)
+        if (sprintLevel < 5 && totalCredits >= c) {
             totalCredits -= c; highScoreManager.setCredits(totalCredits)
-            nitroLevel++; highScoreManager.setNitroLevel(nitroLevel)
+            sprintLevel++; highScoreManager.setNitroLevel(sprintLevel)
             soundEngine.playPickup()
         }
     }
@@ -364,10 +381,11 @@ class GalacticRacerEngine(
     fun update(dtRaw: Float) {
         val dt = dtRaw.coerceIn(0.001f, 0.05f)
 
-        if (gameState == GameState.START || gameState == GameState.GARAGE) {
-            idleTrackZ += 65f * dt
+        if (gameState == GameState.START || gameState == GameState.LOCKER) {
+            idleTrackZ += 55f * dt
             player.trackZ = idleTrackZ
-            player.speed = 65f
+            player.speed = 55f
+            player.runPhase += dt * 11f
             frameTick++
             return
         }
@@ -386,7 +404,7 @@ class GalacticRacerEngine(
                     countdownText = "$step"
                     soundEngine.playBeep()
                 } else {
-                    countdownText = "GO!"
+                    countdownText = "RUN!"
                     soundEngine.playPickup()
                 }
             }
@@ -412,7 +430,6 @@ class GalacticRacerEngine(
 
         updatePlayer(dt)
         updateRivals(dt)
-        updateMissiles(dt)
         updateParticles(dt)
         updateRankAndLaps()
         syncHud()
@@ -424,28 +441,27 @@ class GalacticRacerEngine(
         if (player.turboPadTimer > 0f) player.turboPadTimer = max(0f, player.turboPadTimer - dt)
         if (player.shieldTimer > 0f) player.shieldTimer = max(0f, player.shieldTimer - dt)
         if (player.shieldCooldown > 0f) player.shieldCooldown = max(0f, player.shieldCooldown - dt)
-        if (player.missileCooldown > 0f) player.missileCooldown = max(0f, player.missileCooldown - dt)
         if (player.hitStunTimer > 0f) player.hitStunTimer = max(0f, player.hitStunTimer - dt)
+        if (player.slideTimer > 0f) player.slideTimer = max(0f, player.slideTimer - dt)
 
-        // Nitro
-        if (isNitroInput && player.nitro > 1f) {
-            player.isNitroActive = true
-            player.nitro = max(0f, player.nitro - 28f * dt)
+        // Sprint Energy
+        if (isSprintInput && player.sprintEnergy > 1f) {
+            player.isSprinting = true
+            player.sprintEnergy = max(0f, player.sprintEnergy - 26f * dt)
         } else {
-            player.isNitroActive = false
-            val regen = 10f + (nitroLevel - 1) * 2.5f
-            player.nitro = min(player.maxNitro, player.nitro + regen * dt)
+            player.isSprinting = false
+            val regen = 12f + (sprintLevel - 1) * 3f
+            player.sprintEnergy = min(player.maxSprintEnergy, player.sprintEnergy + regen * dt)
         }
 
-        // Top speed & acceleration
-        val baseMaxSpeed = 112f + (speedLevel - 1) * 10f
+        val baseMaxSpeed = 92f + (speedLevel - 1) * 8f
         val targetMaxSpeed = when {
-            player.hitStunTimer > 0f -> baseMaxSpeed * 0.55f
-            player.isNitroActive && player.turboPadTimer > 0f -> baseMaxSpeed * 1.55f
-            player.isNitroActive || player.turboPadTimer > 0f -> baseMaxSpeed * 1.34f
+            player.hitStunTimer > 0f -> baseMaxSpeed * 0.52f
+            player.isSprinting && player.turboPadTimer > 0f -> baseMaxSpeed * 1.55f
+            player.isSprinting || player.turboPadTimer > 0f -> baseMaxSpeed * 1.35f
             else -> baseMaxSpeed
         }
-        val accel = if (player.isNitroActive || player.turboPadTimer > 0f) 95f else 54f
+        val accel = if (player.isSprinting || player.turboPadTimer > 0f) 85f else 52f
         if (player.speed < targetMaxSpeed) {
             player.speed = min(targetMaxSpeed, player.speed + accel * dt)
         } else {
@@ -453,10 +469,21 @@ class GalacticRacerEngine(
         }
 
         player.trackZ += player.speed * dt
-        player.exhaustPhase += dt * (if (player.isNitroActive || player.turboPadTimer > 0f) 38f else 22f)
-        displayKmh = (player.speed * 4.1f).toInt()
+        player.runPhase += dt * (player.speed * 0.16f)
+        displaySpeed = (player.speed * 1.4f).toInt() // Realistic cyber-sprint speed (120–210+ km/h)
 
-        // Steering (buttons + smooth drag)
+        // Jump physics
+        if (!player.isGrounded) {
+            player.jumpY += player.jumpVy * dt
+            player.jumpVy -= 10.5f * dt
+            if (player.jumpY <= 0f) {
+                player.jumpY = 0f
+                player.jumpVy = 0f
+                player.isGrounded = true
+            }
+        }
+
+        // Steering
         var steer = 0f
         if (isSteerLeft) steer -= 1f
         if (isSteerRight) steer += 1f
@@ -465,45 +492,60 @@ class GalacticRacerEngine(
         steer = steer.coerceIn(-1.2f, 1.2f)
         player.steerInput = steer
 
-        val handlingFactor = 1.55f + (handlingLevel - 1) * 0.16f
+        val agilityFactor = 1.75f + (agilityLevel - 1) * 0.18f
         val seg = segmentAt(player.trackZ)
+        val centrifugal = seg.curve * (player.speed / baseMaxSpeed) * 0.55f
+        player.laneX = (player.laneX + (steer * agilityFactor - centrifugal) * dt).coerceIn(-0.92f, 0.92f)
 
-        // Centrifugal push outward on curves -> makes turns feel real!
-        val centrifugal = seg.curve * (player.speed / baseMaxSpeed) * 0.72f
-        player.laneX += (steer * handlingFactor - centrifugal) * dt
+        val desiredLean = (steer * 20f - seg.curve * 10f).coerceIn(-24f, 24f)
+        player.leanAngle += (desiredLean - player.leanAngle) * min(1f, dt * 12f)
 
-        // Wall scrape / guard rail bounce
-        if (abs(player.laneX) > 0.94f) {
-            player.laneX = player.laneX.coerceIn(-0.94f, 0.94f)
-            if (player.shieldTimer <= 0f) {
-                player.speed *= 0.96f
-                shakeIntensity = max(shakeIntensity, 4f)
+        // Turbo Pads & Pickups
+        if (seg.hasTurboPad && abs(player.laneX - seg.turboPadLane) < 0.28f && player.turboPadTimer < 0.9f) {
+            player.turboPadTimer = 1.4f
+            player.sprintEnergy = min(player.maxSprintEnergy, player.sprintEnergy + 20f)
+            soundEngine.playPickup()
+            bannerText = "HYPER SPRINT!"
+            bannerTimer = 1.0f
+        }
+        if (seg.hasPickup && !seg.pickupTaken && abs(player.laneX - seg.pickupLane) < 0.28f) {
+            seg.pickupTaken = true
+            player.sprintEnergy = min(player.maxSprintEnergy, player.sprintEnergy + 35f)
+            earnedCredits += 15
+            soundEngine.playPickup()
+            bannerText = "+15 CR & SPRINT"
+            bannerTimer = 1.1f
+        }
+
+        // Obstacle Collisions (Jump over LOW_HURDLE, Slide under HIGH_LASER, Dodge FULL_BLOCKADE)
+        val obs = seg.obstacleType
+        if (obs != null && !seg.obstacleHit) {
+            val hit = when (obs) {
+                ObstacleType.LOW_HURDLE -> player.jumpY < 0.35f
+                ObstacleType.HIGH_LASER -> player.slideTimer <= 0f && player.jumpY < 0.85f
+                ObstacleType.FULL_BLOCKADE -> abs(player.laneX - seg.obstacleLane) < 0.34f && player.jumpY < 0.7f
+            }
+            if (hit) {
+                seg.obstacleHit = true
+                if (player.shieldTimer > 0f) {
+                    soundEngine.playExplosion()
+                    shakeIntensity = 6f
+                } else {
+                    player.hitStunTimer = 0.65f
+                    player.speed *= 0.62f
+                    soundEngine.playHit()
+                    shakeIntensity = 12f
+                    bannerText = when (obs) {
+                        ObstacleType.LOW_HURDLE -> "JUMP OVER HURDLES!"
+                        ObstacleType.HIGH_LASER -> "SLIDE UNDER LASERS!"
+                        ObstacleType.FULL_BLOCKADE -> "DODGE BARRIERS!"
+                    }
+                    bannerTimer = 1.2f
+                }
             }
         }
 
-        // Visual body tilt / drift angle
-        val desiredAngle = (steer * 22f - seg.curve * 12f).coerceIn(-26f, 26f)
-        player.steerAngle += (desiredAngle - player.steerAngle) * min(1f, dt * 12f)
-
-        // Check Track Turbo Pads & Pickups
-        if (seg.hasTurboPad && abs(player.laneX - seg.turboPadLane) < 0.28f && player.turboPadTimer < 0.9f) {
-            player.turboPadTimer = 1.35f
-            player.nitro = min(player.maxNitro, player.nitro + 18f)
-            soundEngine.playPickup()
-            bannerText = "TURBO BOOST!"
-            bannerTimer = 1.0f
-        }
-        if (seg.hasPickup && !seg.pickupTaken && abs(player.laneX - seg.pickupLane) < 0.26f) {
-            seg.pickupTaken = true
-            player.missileAmmo = min(player.maxMissileAmmo, player.missileAmmo + 1)
-            player.nitro = min(player.maxNitro, player.nitro + 30f)
-            soundEngine.playPickup()
-            bannerText = "+1 MISSILE & NITRO"
-            bannerTimer = 1.2f
-        }
-
-        // Spawn high-speed exhaust/warp particles when boosting
-        if (player.isNitroActive || player.turboPadTimer > 0f) {
+        if (player.isSprinting || player.turboPadTimer > 0f) {
             spawnSpeedParticle()
         }
     }
@@ -514,21 +556,21 @@ class GalacticRacerEngine(
             val r = items[i]
             if (!r.active) continue
 
-            if (r.spinOutTimer > 0f) {
-                r.spinOutTimer -= dt
-                r.speed = max(25f, r.speed - 90f * dt)
+            if (r.stumbleTimer > 0f) {
+                r.stumbleTimer -= dt
+                r.speed = max(25f, r.speed - 75f * dt)
             } else {
-                // Rubber-banding so races stay exciting & close
                 val distDiff = r.trackZ - player.trackZ
                 val targetSpd = when {
-                    distDiff > 160f -> r.baseSpeed * 0.82f
-                    distDiff < -80f -> r.baseSpeed * 1.18f
+                    distDiff > 140f -> r.baseSpeed * 0.82f
+                    distDiff < -70f -> r.baseSpeed * 1.18f
                     else -> r.baseSpeed
                 }
                 r.speed += (targetSpd - r.speed) * min(1f, dt * 2.5f)
             }
 
             r.trackZ += r.speed * dt
+            r.runPhase += dt * (r.speed * 0.16f)
 
             r.laneChangeTimer -= dt
             if (r.laneChangeTimer <= 0f) {
@@ -537,60 +579,20 @@ class GalacticRacerEngine(
             }
             r.laneX += (r.targetLaneX - r.laneX) * min(1f, dt * 1.8f)
 
-            // Collision with player car
-            if (abs(r.trackZ - player.trackZ) < 3.6f && abs(r.laneX - player.laneX) < 0.25f) {
+            // Shoulder-bump with rival runner
+            if (abs(r.trackZ - player.trackZ) < 2.8f && abs(r.laneX - player.laneX) < 0.22f && player.jumpY < 0.4f) {
                 if (player.shieldTimer > 0f) {
-                    // Shield rams rival out of the way!
-                    r.spinOutTimer = 1.4f
-                    r.laneX += if (r.laneX >= player.laneX) 0.35f else -0.35f
+                    r.stumbleTimer = 1.3f
+                    r.laneX += if (r.laneX >= player.laneX) 0.3f else -0.3f
                     soundEngine.playExplosion()
-                    shakeIntensity = 7f
-                } else if (player.hitStunTimer <= 0f) {
-                    player.hitStunTimer = 0.55f
-                    player.speed *= 0.78f
-                    val push = if (player.laneX >= r.laneX) 0.18f else -0.18f
+                    shakeIntensity = 6f
+                } else {
+                    val push = if (player.laneX >= r.laneX) 0.16f else -0.16f
                     player.laneX = (player.laneX + push).coerceIn(-0.9f, 0.9f)
                     soundEngine.playHit()
-                    shakeIntensity = 10f
+                    shakeIntensity = 6f
                 }
             }
-        }
-    }
-
-    private fun updateMissiles(dt: Float) {
-        val missiles = missilePool.items
-        val rivals = rivalPool.items
-        for (mi in missiles.indices) {
-            val m = missiles[mi]
-            if (!m.active) continue
-            m.trackZ += m.speed * dt
-
-            // Steer toward closest rival ahead
-            var bestDz = 120f
-            var target: RivalCar? = null
-            for (ri in rivals.indices) {
-                val r = rivals[ri]
-                if (!r.active) continue
-                val dz = r.trackZ - m.trackZ
-                if (dz in -2f..bestDz) {
-                    bestDz = dz
-                    target = r
-                }
-            }
-            if (target != null) {
-                m.laneX += (target.laneX - m.laneX) * min(1f, dt * 7f)
-                if (abs(target.trackZ - m.trackZ) < 4.5f && abs(target.laneX - m.laneX) < 0.28f) {
-                    m.active = false
-                    target.spinOutTimer = 2.0f
-                    earnedCredits += 25
-                    soundEngine.playExplosion()
-                    shakeIntensity = 8f
-                    bannerText = "TAKEDOWN ${target.name} +25 CR"
-                    bannerTimer = 1.5f
-                }
-            }
-
-            if (m.trackZ - player.trackZ > 150f) m.active = false
         }
     }
 
@@ -644,7 +646,7 @@ class GalacticRacerEngine(
     private fun finishRace() {
         isSteerLeft = false
         isSteerRight = false
-        isNitroInput = false
+        isSprintInput = false
         soundEngine.playPickup()
 
         val rankBonus = max(50, (13 - currentRank) * 45)
@@ -662,9 +664,8 @@ class GalacticRacerEngine(
     }
 
     private fun syncHud() {
-        hudNitro = player.nitro
-        hudMaxNitro = player.maxNitro
-        hudMissiles = player.missileAmmo
+        hudSprint = player.sprintEnergy
+        hudMaxSprint = player.maxSprintEnergy
         hudShieldActive = player.shieldTimer > 0f
         hudShieldCooldown = player.shieldCooldown
         hudShieldReady = player.shieldCooldown <= 0f && player.shieldTimer <= 0f

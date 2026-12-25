@@ -13,22 +13,22 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import com.starvoyager.game.game.GalacticRacerEngine
 import com.starvoyager.game.game.GameState
-import com.starvoyager.game.game.RivalCar
+import com.starvoyager.game.game.ObstacleType
+import com.starvoyager.game.game.RivalRunner
 import com.starvoyager.game.game.TrackTheme
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Pseudo-3D scanline/segment road renderer for Galactic Racer:
- * draws curving, hilly neon space highways, overhead gates, turbo pads,
- * rival hyper-cars, warp speed FX, and the player's futuristic race car.
+ * Pseudo-3D scanline/segment road renderer for Galactic Runner:
+ * draws curving, hilly neon space tracks, jump/slide obstacles,
+ * animated human rival runners, and the player's articulated cyber-sprinter.
  */
 class GalacticRacerRenderer {
     private val quadPath = Path()
-    private val carPath = Path()
-    private val flamePath = Path()
     private val padPath = Path()
 
     private val drawDistance = 90
@@ -59,7 +59,7 @@ class GalacticRacerRenderer {
                 )
             )
 
-            // 2. Stars & Planets in upper space sky
+            // 2. Stars & Planets
             val curSeg = engine.segmentAt(engine.player.trackZ)
             val skyParallax = -curSeg.curve * 40f
             drawSkyStars(engine, skyParallax, w, h)
@@ -68,19 +68,19 @@ class GalacticRacerRenderer {
             // 3. Project 3D curved & hilly road segments
             projectRoad(engine, w, h)
 
-            // 4. Draw Road, Curbs, Boost Pads, Gates, Rivals & Missiles back-to-front
+            // 4. Draw Track, Obstacles, Boost Pads, Gates & Rival Runners
             drawProjectedWorld(engine, theme, w, h)
 
-            // 5. Warp Speed Lines when Nitro / Turbo active
+            // 5. Warp Speed Lines when Sprinting / Turbo active
             if (engine.gameState == GameState.PLAYING &&
-                (engine.player.isNitroActive || engine.player.turboPadTimer > 0f)
+                (engine.player.isSprinting || engine.player.turboPadTimer > 0f)
             ) {
                 drawWarpLines(engine, w, h)
             }
 
-            // 6. Player Hyper-Car (rear-3/4 view)
+            // 6. Player Human Running Character (rear-3/4 view)
             if (engine.gameState != GameState.RACE_FINISH) {
-                drawPlayerHyperCar(engine, w, h)
+                drawPlayerHumanRunner(engine, w, h)
             }
         }
     }
@@ -203,7 +203,6 @@ class GalacticRacerRenderer {
         val segLen = GalacticRacerEngine.SEGMENT_LENGTH
         val baseZ = engine.player.trackZ
 
-        // Draw far-to-near (painter's algorithm)
         for (n in drawDistance downTo 2) {
             val x1 = segX[n - 1]; val y1 = segY[n - 1]; val w1 = segW[n - 1]
             val x2 = segX[n]; val y2 = segY[n]; val w2 = segW[n]
@@ -218,7 +217,7 @@ class GalacticRacerRenderer {
             val roadColor = if (alt) theme.roadDark else theme.roadLight
             drawTrapezoid(x1, y1, w1, x2, y2, w2, roadColor)
 
-            // 2. Neon Rumble Curbs on sides
+            // 2. Neon Rumble Curbs
             val curbW1 = w1 * 0.11f
             val curbW2 = w2 * 0.11f
             val curbColor = if (alt) theme.curbA else theme.curbB
@@ -259,7 +258,7 @@ class GalacticRacerRenderer {
                 }
             }
 
-            // 6. Turbo Boost Pad on track
+            // 6. Turbo Boost Pad
             if (seg.hasTurboPad) {
                 val px = x1 + seg.turboPadLane * w1
                 val pw = w1 * 0.22f
@@ -274,39 +273,90 @@ class GalacticRacerRenderer {
                 drawPath(padPath, color = Color.White, style = Stroke(width = 2f))
             }
 
-            // 7. Energy / Missile Pickup Orb
+            // 7. Credit / Energy Pickup Orb
             if (seg.hasPickup && !seg.pickupTaken) {
                 val ox = x1 + seg.pickupLane * w1
-                val or = max(4f, w1 * 0.09f)
+                val or = max(4f, w1 * 0.085f)
                 val oy = y1 - or * 1.4f
-                drawCircle(color = Color(0x55FFAB00), radius = or * 1.7f, center = Offset(ox, oy))
-                drawCircle(color = Color(0xFFFFAB00), radius = or, center = Offset(ox, oy))
+                drawCircle(color = Color(0x55FFD54F), radius = or * 1.7f, center = Offset(ox, oy))
+                drawCircle(color = Color(0xFFFFD54F), radius = or, center = Offset(ox, oy))
                 drawCircle(color = Color.White, radius = or * 0.45f, center = Offset(ox, oy))
             }
 
-            // 8. Overhead Neon Arch Gate (intense speed reference!)
+            // 8. Jump / Slide / Dodge Obstacles
+            val obs = seg.obstacleType
+            if (obs != null && !seg.obstacleHit) {
+                when (obs) {
+                    ObstacleType.LOW_HURDLE -> {
+                        val barH = max(4f, w1 * 0.14f)
+                        drawRect(
+                            color = Color(0xCCFF6D00),
+                            topLeft = Offset(x1 - w1 * 0.92f, y1 - barH),
+                            size = Size(w1 * 1.84f, barH)
+                        )
+                        drawLine(
+                            color = Color(0xFFFFEA00),
+                            start = Offset(x1 - w1 * 0.92f, y1 - barH),
+                            end = Offset(x1 + w1 * 0.92f, y1 - barH),
+                            strokeWidth = max(2f, w1 * 0.03f)
+                        )
+                    }
+                    ObstacleType.HIGH_LASER -> {
+                        val beamY = y1 - w1 * 0.36f
+                        val postH = w1 * 0.56f
+                        drawRect(
+                            color = Color(0xFF37474F),
+                            topLeft = Offset(x1 - w1 * 0.98f, y1 - postH),
+                            size = Size(max(3f, w1 * 0.06f), postH)
+                        )
+                        drawRect(
+                            color = Color(0xFF37474F),
+                            topLeft = Offset(x1 + w1 * 0.92f, y1 - postH),
+                            size = Size(max(3f, w1 * 0.06f), postH)
+                        )
+                        drawRect(
+                            color = Color(0xCCFF1744),
+                            topLeft = Offset(x1 - w1 * 0.94f, beamY),
+                            size = Size(w1 * 1.88f, max(4f, w1 * 0.11f))
+                        )
+                        drawLine(
+                            color = Color.White,
+                            start = Offset(x1 - w1 * 0.94f, beamY + w1 * 0.05f),
+                            end = Offset(x1 + w1 * 0.94f, beamY + w1 * 0.05f),
+                            strokeWidth = max(1.5f, w1 * 0.025f)
+                        )
+                    }
+                    ObstacleType.FULL_BLOCKADE -> {
+                        val bx = x1 + seg.obstacleLane * w1
+                        val bw = w1 * 0.52f
+                        val bh = w1 * 0.44f
+                        drawRoundRect(
+                            color = Color(0xDDAA00FF),
+                            topLeft = Offset(bx - bw * 0.5f, y1 - bh),
+                            size = Size(bw, bh),
+                            cornerRadius = CornerRadius(max(2f, bw * 0.08f))
+                        )
+                        drawRoundRect(
+                            color = Color(0xFFFF80AB),
+                            topLeft = Offset(bx - bw * 0.5f, y1 - bh),
+                            size = Size(bw, bh),
+                            cornerRadius = CornerRadius(max(2f, bw * 0.08f)),
+                            style = Stroke(width = max(1.5f, w1 * 0.025f))
+                        )
+                    }
+                }
+            }
+
+            // 9. Overhead Neon Arch Gate
             if (seg.hasGate) {
                 val gateH = w1 * 0.85f
                 val postW = max(3f, w1 * 0.06f)
-                drawRect(
-                    color = theme.railColor.copy(alpha = 0.75f),
-                    topLeft = Offset(x1 - w1 * 1.08f, y1 - gateH),
-                    size = Size(postW, gateH)
-                )
-                drawRect(
-                    color = theme.railColor.copy(alpha = 0.75f),
-                    topLeft = Offset(x1 + w1 * 1.08f - postW, y1 - gateH),
-                    size = Size(postW, gateH)
-                )
-                drawLine(
-                    color = Color.White.copy(alpha = 0.85f),
-                    start = Offset(x1 - w1 * 1.08f, y1 - gateH),
-                    end = Offset(x1 + w1 * 1.08f, y1 - gateH),
-                    strokeWidth = max(2f, w1 * 0.045f)
-                )
+                drawRect(color = theme.railColor.copy(alpha = 0.75f), topLeft = Offset(x1 - w1 * 1.08f, y1 - gateH), size = Size(postW, gateH))
+                drawRect(color = theme.railColor.copy(alpha = 0.75f), topLeft = Offset(x1 + w1 * 1.08f - postW, y1 - gateH), size = Size(postW, gateH))
+                drawLine(color = Color.White.copy(alpha = 0.85f), start = Offset(x1 - w1 * 1.08f, y1 - gateH), end = Offset(x1 + w1 * 1.08f, y1 - gateH), strokeWidth = max(2f, w1 * 0.045f))
             }
 
-            // 9. Draw Rival Hyper-Cars in this segment slice
+            // 10. Rival Human Runners
             val sliceStartZ = ((baseZ / segLen).toInt() + (n - 1)) * segLen
             val sliceEndZ = sliceStartZ + segLen
             val rivals = engine.rivalPool.items
@@ -315,23 +365,10 @@ class GalacticRacerRenderer {
                 if (!r.active) continue
                 if (r.trackZ in sliceStartZ..sliceEndZ) {
                     val rx = x1 + r.laneX * w1
-                    val rw = w1 * 0.28f
-                    if (rw > 4f) {
-                        drawRivalHyperCar(r, rx, y1, rw)
+                    val runnerH = w1 * 0.42f
+                    if (runnerH > 5f) {
+                        drawRivalHumanRunner(r, rx, y1, runnerH)
                     }
-                }
-            }
-
-            // 10. Draw Missiles in this segment slice
-            val missiles = engine.missilePool.items
-            for (mi in missiles.indices) {
-                val m = missiles[mi]
-                if (!m.active) continue
-                if (m.trackZ in sliceStartZ..sliceEndZ) {
-                    val mx = x1 + m.laneX * w1
-                    val mr = max(3f, w1 * 0.055f)
-                    drawCircle(color = Color(0x66FFAB00), radius = mr * 2f, center = Offset(mx, y1 - mr))
-                    drawCircle(color = Color(0xFFFFEA00), radius = mr, center = Offset(mx, y1 - mr))
                 }
             }
         }
@@ -351,57 +388,27 @@ class GalacticRacerRenderer {
         drawPath(quadPath, color = color)
     }
 
-    private fun DrawScope.drawRivalHyperCar(
-        r: RivalCar,
+    private fun DrawScope.drawRivalHumanRunner(
+        r: RivalRunner,
         cx: Float,
-        bottomY: Float,
-        halfW: Float
+        groundY: Float,
+        height: Float
     ) {
-        val h = halfW * 0.68f
-        val spinAngle = if (r.spinOutTimer > 0f) r.spinOutTimer * 540f else 0f
-
-        rotate(spinAngle, Offset(cx, bottomY - h * 0.5f)) {
-            // Ground shadow
-            drawOval(
-                color = Color(0x88000000),
-                topLeft = Offset(cx - halfW * 1.05f, bottomY - h * 0.22f),
-                size = Size(halfW * 2.1f, h * 0.35f)
+        val spin = if (r.stumbleTimer > 0f) r.stumbleTimer * 420f else 0f
+        rotate(spin, Offset(cx, groundY - height * 0.5f)) {
+            drawHumanCharacter(
+                cx = cx,
+                groundY = groundY,
+                height = height,
+                runPhase = r.runPhase,
+                jumpOffsetPx = 0f,
+                isSliding = false,
+                leanAngle = 0f,
+                primary = r.primaryColor,
+                accent = r.accentColor,
+                isSprinting = false,
+                shieldActive = false
             )
-            // Rear hover wheels / pods
-            drawRoundRect(
-                color = Color(0xFF1A1F2B),
-                topLeft = Offset(cx - halfW * 1.02f, bottomY - h * 0.62f),
-                size = Size(halfW * 0.36f, h * 0.55f),
-                cornerRadius = CornerRadius(halfW * 0.12f)
-            )
-            drawRoundRect(
-                color = Color(0xFF1A1F2B),
-                topLeft = Offset(cx + halfW * 0.66f, bottomY - h * 0.62f),
-                size = Size(halfW * 0.36f, h * 0.55f),
-                cornerRadius = CornerRadius(halfW * 0.12f)
-            )
-            // Main aerodynamic body
-            carPath.reset()
-            carPath.moveTo(cx - halfW * 0.85f, bottomY - h * 0.15f)
-            carPath.lineTo(cx - halfW * 0.68f, bottomY - h * 0.85f)
-            carPath.lineTo(cx + halfW * 0.68f, bottomY - h * 0.85f)
-            carPath.lineTo(cx + halfW * 0.85f, bottomY - h * 0.15f)
-            carPath.close()
-            drawPath(carPath, color = r.primaryColor)
-            drawPath(carPath, color = r.accentColor, style = Stroke(width = max(1.5f, halfW * 0.06f)))
-
-            // Rear Spoiler
-            drawRect(
-                color = Color(0xFF101624),
-                topLeft = Offset(cx - halfW * 0.88f, bottomY - h * 1.02f),
-                size = Size(halfW * 1.76f, h * 0.16f)
-            )
-
-            // Twin glowing tail-lights & thrusters
-            drawCircle(color = Color(0xFFFF1744), radius = halfW * 0.11f, center = Offset(cx - halfW * 0.45f, bottomY - h * 0.36f))
-            drawCircle(color = Color(0xFFFF1744), radius = halfW * 0.11f, center = Offset(cx + halfW * 0.45f, bottomY - h * 0.36f))
-            drawCircle(color = Color(0xFF00E5FF), radius = halfW * 0.09f, center = Offset(cx - halfW * 0.2f, bottomY - h * 0.24f))
-            drawCircle(color = Color(0xFF00E5FF), radius = halfW * 0.09f, center = Offset(cx + halfW * 0.2f, bottomY - h * 0.24f))
         }
     }
 
@@ -423,129 +430,194 @@ class GalacticRacerRenderer {
         }
     }
 
-    private fun DrawScope.drawPlayerHyperCar(engine: GalacticRacerEngine, w: Float, h: Float) {
+    private fun DrawScope.drawPlayerHumanRunner(engine: GalacticRacerEngine, w: Float, h: Float) {
         val p = engine.player
-        val paint = engine.currentCarPaint
+        val suit = engine.currentSuitStyle
         val cx = w * 0.5f
-        val cy = h * 0.80f
-        val halfW = w * 0.145f
-        val carH = halfW * 0.72f
-        val boosting = p.isNitroActive || p.turboPadTimer > 0f
+        val groundY = h * 0.84f
+        val height = h * 0.19f
+        val jumpPx = p.jumpY * (h * 0.12f)
+        val sprinting = p.isSprinting || p.turboPadTimer > 0f
 
-        rotate(degrees = p.steerAngle, pivot = Offset(cx, cy)) {
-            // Underglow shadow
-            drawOval(
-                brush = Brush.radialGradient(
-                    colors = listOf(paint.primary.copy(alpha = 0.45f), Color.Transparent),
-                    center = Offset(cx, cy + carH * 0.25f),
-                    radius = halfW * 1.45f
-                ),
-                topLeft = Offset(cx - halfW * 1.35f, cy - carH * 0.1f),
-                size = Size(halfW * 2.7f, carH * 0.75f)
-            )
+        drawHumanCharacter(
+            cx = cx,
+            groundY = groundY,
+            height = height,
+            runPhase = p.runPhase,
+            jumpOffsetPx = jumpPx,
+            isSliding = p.slideTimer > 0f,
+            leanAngle = p.leanAngle,
+            primary = suit.primary,
+            accent = suit.accent,
+            isSprinting = sprinting,
+            shieldActive = p.shieldTimer > 0f
+        )
+    }
 
-            // Wide rear hover-tires / turbine pods
-            drawRoundRect(
-                color = Color(0xFF101520),
-                topLeft = Offset(cx - halfW * 1.06f, cy - carH * 0.42f),
-                size = Size(halfW * 0.38f, carH * 0.68f),
-                cornerRadius = CornerRadius(halfW * 0.12f)
-            )
-            drawRoundRect(
-                color = Color(0xFF101520),
-                topLeft = Offset(cx + halfW * 0.68f, cy - carH * 0.42f),
-                size = Size(halfW * 0.38f, carH * 0.68f),
-                cornerRadius = CornerRadius(halfW * 0.12f)
-            )
-            // Glowing rim accents
-            drawLine(paint.primary, Offset(cx - halfW * 0.88f, cy - carH * 0.32f), Offset(cx - halfW * 0.88f, cy + carH * 0.16f), strokeWidth = 3f)
-            drawLine(paint.primary, Offset(cx + halfW * 0.88f, cy - carH * 0.32f), Offset(cx + halfW * 0.88f, cy + carH * 0.16f), strokeWidth = 3f)
+    /**
+     * Procedural 60fps articulated 3D-feel human sprinter (rear-3/4 view):
+     * helmet/visor, exo-suit torso, pumping arms, striding legs, jump tuck, and low slide.
+     */
+    private fun DrawScope.drawHumanCharacter(
+        cx: Float,
+        groundY: Float,
+        height: Float,
+        runPhase: Float,
+        jumpOffsetPx: Float,
+        isSliding: Boolean,
+        leanAngle: Float,
+        primary: Color,
+        accent: Color,
+        isSprinting: Boolean,
+        shieldActive: Boolean
+    ) {
+        val shadowScale = (1f - (jumpOffsetPx / (height * 1.4f))).coerceIn(0.35f, 1f)
+        // Ground shadow
+        drawOval(
+            color = Color(0x88000000),
+            topLeft = Offset(cx - height * 0.34f * shadowScale, groundY - height * 0.06f),
+            size = Size(height * 0.68f * shadowScale, height * 0.14f * shadowScale)
+        )
 
-            // Lower chassis
-            carPath.reset()
-            carPath.moveTo(cx - halfW * 0.92f, cy + carH * 0.24f)
-            carPath.lineTo(cx - halfW * 0.76f, cy - carH * 0.56f)
-            carPath.lineTo(cx + halfW * 0.76f, cy - carH * 0.56f)
-            carPath.lineTo(cx + halfW * 0.92f, cy + carH * 0.24f)
-            carPath.close()
-            drawPath(
-                carPath,
-                brush = Brush.verticalGradient(listOf(paint.primary, paint.accent))
-            )
-            drawPath(carPath, color = Color.White.copy(alpha = 0.7f), style = Stroke(width = 2.5f))
+        val charBaseY = groundY - jumpOffsetPx
+        val stride = sin(runPhase)
+        val bob = if (isSliding || jumpOffsetPx > 2f) 0f else abs(cos(runPhase)) * height * 0.045f
+        val effectiveLean = if (isSliding) leanAngle * 0.4f else leanAngle
 
-            // Sculpted canopy / roof
-            carPath.reset()
-            carPath.moveTo(cx - halfW * 0.45f, cy - carH * 0.2f)
-            carPath.lineTo(cx - halfW * 0.32f, cy - carH * 0.72f)
-            carPath.lineTo(cx + halfW * 0.32f, cy - carH * 0.72f)
-            carPath.lineTo(cx + halfW * 0.45f, cy - carH * 0.2f)
-            carPath.close()
-            drawPath(carPath, color = Color(0xFF0B1626))
-            drawPath(carPath, color = paint.primary, style = Stroke(width = 2f))
-
-            // Aggressive GT Rear Spoiler Wing
-            drawRoundRect(
-                color = Color(0xFF0E131E),
-                topLeft = Offset(cx - halfW * 0.98f, cy - carH * 0.84f),
-                size = Size(halfW * 1.96f, carH * 0.16f),
-                cornerRadius = CornerRadius(4f)
-            )
-            drawLine(
-                color = paint.primary,
-                start = Offset(cx - halfW * 0.98f, cy - carH * 0.84f),
-                end = Offset(cx + halfW * 0.98f, cy - carH * 0.84f),
-                strokeWidth = 2.5f
-            )
-
-            // Twin glowing tail-lights
-            drawRoundRect(
-                color = Color(0xFFFF1744),
-                topLeft = Offset(cx - halfW * 0.76f, cy - carH * 0.08f),
-                size = Size(halfW * 0.32f, carH * 0.12f),
-                cornerRadius = CornerRadius(3f)
-            )
-            drawRoundRect(
-                color = Color(0xFFFF1744),
-                topLeft = Offset(cx + halfW * 0.44f, cy - carH * 0.08f),
-                size = Size(halfW * 0.32f, carH * 0.12f),
-                cornerRadius = CornerRadius(3f)
-            )
-
-            // Twin Nitro Exhaust Flames
-            val flameLen = carH * (if (boosting) 0.95f else 0.42f) +
-                sin(p.exhaustPhase) * (carH * 0.14f)
-            val flameCol = if (p.turboPadTimer > 0f) Color(0xFF00FFAA) else Color(0xFF00E5FF)
-            for (side in -1..1 step 2) {
-                val ex = cx + side * halfW * 0.24f
-                val ey = cy + carH * 0.22f
-                flamePath.reset()
-                flamePath.moveTo(ex - halfW * 0.1f, ey)
-                flamePath.lineTo(ex + halfW * 0.1f, ey)
-                flamePath.lineTo(ex, ey + flameLen)
-                flamePath.close()
-                drawPath(flamePath, color = flameCol.copy(alpha = 0.9f))
-                drawCircle(color = Color.White, radius = halfW * 0.06f, center = Offset(ex, ey + 4f))
+        rotate(degrees = effectiveLean, pivot = Offset(cx, charBaseY - height * 0.45f)) {
+            if (isSliding) {
+                // Low aerodynamic slide pose
+                val slideY = charBaseY - height * 0.22f
+                // Legs stretched forward/side
+                drawLine(Color(0xFF1A2234), Offset(cx, slideY), Offset(cx + height * 0.32f, charBaseY - height * 0.06f), strokeWidth = max(4f, height * 0.12f), cap = StrokeCap.Round)
+                drawLine(primary, Offset(cx - height * 0.06f, slideY), Offset(cx + height * 0.18f, charBaseY - height * 0.04f), strokeWidth = max(3f, height * 0.09f), cap = StrokeCap.Round)
+                // Torso tilted back
+                drawLine(accent, Offset(cx, slideY), Offset(cx - height * 0.22f, slideY - height * 0.22f), strokeWidth = max(6f, height * 0.19f), cap = StrokeCap.Round)
+                // Head/Helmet
+                drawCircle(color = Color(0xFFE0F7FA), radius = height * 0.12f, center = Offset(cx - height * 0.25f, slideY - height * 0.30f))
+                drawCircle(color = primary, radius = height * 0.12f, center = Offset(cx - height * 0.25f, slideY - height * 0.30f), style = Stroke(width = 2.5f))
+                // Slide sparks
+                drawCircle(color = primary.copy(alpha = 0.7f), radius = height * 0.08f, center = Offset(cx + height * 0.28f, charBaseY - height * 0.04f))
+                return@rotate
             }
 
-            // Active Energy Shield Dome
-            if (p.shieldTimer > 0f) {
+            val hipY = charBaseY - height * 0.42f - bob
+            val shoulderY = charBaseY - height * 0.74f - bob
+            val headY = charBaseY - height * 0.89f - bob
+            val limbW = max(3.5f, height * 0.105f)
+
+            // Sprint energy aura
+            if (isSprinting) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(primary.copy(alpha = 0.42f), Color.Transparent),
+                        center = Offset(cx, hipY),
+                        radius = height * 0.65f
+                    ),
+                    radius = height * 0.65f,
+                    center = Offset(cx, hipY)
+                )
+            }
+
+            // Left & Right Legs (alternating stride + knee bend)
+            val leftLegSwing = if (jumpOffsetPx > 4f) 0.55f else stride
+            val rightLegSwing = if (jumpOffsetPx > 4f) -0.45f else -stride
+
+            drawLeg(cx - height * 0.09f, hipY, height * 0.40f, leftLegSwing, limbW, primary, isSprinting)
+            drawLeg(cx + height * 0.09f, hipY, height * 0.40f, rightLegSwing, limbW, primary, isSprinting)
+
+            // Left & Right Arms (opposite to legs)
+            drawArm(cx - height * 0.17f, shoulderY, height * 0.30f, -leftLegSwing, limbW * 0.82f, accent)
+            drawArm(cx + height * 0.17f, shoulderY, height * 0.30f, -rightLegSwing, limbW * 0.82f, accent)
+
+            // Torso (Exo-suit jacket)
+            drawRoundRect(
+                brush = Brush.verticalGradient(listOf(primary, accent)),
+                topLeft = Offset(cx - height * 0.15f, shoulderY - height * 0.03f),
+                size = Size(height * 0.30f, hipY - shoulderY + height * 0.08f),
+                cornerRadius = CornerRadius(height * 0.08f)
+            )
+            // Glowing spine core on back of suit
+            drawLine(
+                color = Color.White.copy(alpha = 0.9f),
+                start = Offset(cx, shoulderY + height * 0.04f),
+                end = Offset(cx, hipY - height * 0.04f),
+                strokeWidth = max(2f, height * 0.04f),
+                cap = StrokeCap.Round
+            )
+
+            // Helmet & Visor
+            drawCircle(color = Color(0xFF101828), radius = height * 0.115f, center = Offset(cx, headY))
+            drawCircle(color = primary, radius = height * 0.115f, center = Offset(cx, headY), style = Stroke(width = max(1.5f, height * 0.025f)))
+            // Glowing visor strip
+            drawLine(
+                color = Color(0xFF00FFFF),
+                start = Offset(cx - height * 0.08f, headY - height * 0.02f),
+                end = Offset(cx + height * 0.08f, headY - height * 0.02f),
+                strokeWidth = max(2f, height * 0.035f),
+                cap = StrokeCap.Round
+            )
+
+            // Active Shield Dome
+            if (shieldActive) {
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(Color(0x1100E5FF), Color(0x5500FFFF)),
-                        center = Offset(cx, cy - carH * 0.2f),
-                        radius = halfW * 1.32f
+                        center = Offset(cx, hipY),
+                        radius = height * 0.65f
                     ),
-                    radius = halfW * 1.32f,
-                    center = Offset(cx, cy - carH * 0.2f)
+                    radius = height * 0.65f,
+                    center = Offset(cx, hipY)
                 )
                 drawCircle(
                     color = Color(0xFF00FFFF),
-                    radius = halfW * 1.32f,
-                    center = Offset(cx, cy - carH * 0.2f),
-                    style = Stroke(width = 3.5f)
+                    radius = height * 0.65f,
+                    center = Offset(cx, hipY),
+                    style = Stroke(width = 3f)
                 )
             }
         }
+    }
+
+    private fun DrawScope.drawLeg(
+        hipX: Float,
+        hipY: Float,
+        legLen: Float,
+        swing: Float,
+        strokeW: Float,
+        shoeGlow: Color,
+        isSprinting: Boolean
+    ) {
+        val kneeX = hipX + swing * legLen * 0.16f
+        val kneeY = hipY + legLen * (0.52f - abs(swing) * 0.14f)
+        val footX = kneeX - swing * legLen * 0.12f
+        val footY = kneeY + legLen * (0.48f - max(0f, swing) * 0.22f)
+
+        // Thigh
+        drawLine(Color(0xFF1A2234), Offset(hipX, hipY), Offset(kneeX, kneeY), strokeWidth = strokeW, cap = StrokeCap.Round)
+        // Shin
+        drawLine(Color(0xFF263248), Offset(kneeX, kneeY), Offset(footX, footY), strokeWidth = strokeW * 0.88f, cap = StrokeCap.Round)
+        // Neon Jet-Boot / Sneaker
+        drawCircle(color = shoeGlow, radius = strokeW * 0.62f, center = Offset(footX, footY))
+        if (isSprinting && swing < -0.2f) {
+            drawCircle(color = Color.White.copy(alpha = 0.7f), radius = strokeW * 0.45f, center = Offset(footX, footY + 3f))
+        }
+    }
+
+    private fun DrawScope.drawArm(
+        shoulderX: Float,
+        shoulderY: Float,
+        armLen: Float,
+        swing: Float,
+        strokeW: Float,
+        sleeveColor: Color
+    ) {
+        val elbowX = shoulderX + (if (shoulderX < 0) -1f else 1f) * armLen * 0.14f + swing * armLen * 0.22f
+        val elbowY = shoulderY + armLen * 0.55f
+        val handX = elbowX + swing * armLen * 0.18f
+        val handY = elbowY + armLen * (0.38f - max(0f, swing) * 0.18f)
+
+        drawLine(sleeveColor, Offset(shoulderX, shoulderY), Offset(elbowX, elbowY), strokeWidth = strokeW, cap = StrokeCap.Round)
+        drawLine(Color(0xFFE0F7FA), Offset(elbowX, elbowY), Offset(handX, handY), strokeWidth = strokeW * 0.85f, cap = StrokeCap.Round)
     }
 }

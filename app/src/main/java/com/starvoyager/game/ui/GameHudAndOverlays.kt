@@ -42,8 +42,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.starvoyager.game.R
-import com.starvoyager.game.game.CarPaint
 import com.starvoyager.game.game.GalacticRacerEngine
+import com.starvoyager.game.game.SuitStyle
 import com.starvoyager.game.game.TrackTheme
 
 @Composable
@@ -53,7 +53,7 @@ fun RacingHud(engine: GalacticRacerEngine) {
             .fillMaxSize()
             .padding(horizontal = 14.dp, vertical = 14.dp)
     ) {
-        // Top Racing HUD
+        // Top Runner HUD
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -64,7 +64,6 @@ fun RacingHud(engine: GalacticRacerEngine) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                // Left: Rank & Lap
                 Column(
                     modifier = Modifier
                         .background(Color(0x99060E1E), RoundedCornerShape(10.dp))
@@ -85,7 +84,6 @@ fun RacingHud(engine: GalacticRacerEngine) {
                     )
                 }
 
-                // Center: Speedometer, Time & Nitro bar
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
@@ -94,7 +92,7 @@ fun RacingHud(engine: GalacticRacerEngine) {
                         .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = "${engine.displayKmh} KM/H",
+                        text = "${engine.displaySpeed} KM/H",
                         color = Color.White,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold
@@ -106,7 +104,7 @@ fun RacingHud(engine: GalacticRacerEngine) {
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    val nitroRatio = (engine.hudNitro / engine.hudMaxNitro.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    val sprintRatio = (engine.hudSprint / engine.hudMaxSprint.coerceAtLeast(1f)).coerceIn(0f, 1f)
                     Box(
                         modifier = Modifier
                             .width(90.dp)
@@ -116,14 +114,13 @@ fun RacingHud(engine: GalacticRacerEngine) {
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(nitroRatio)
+                                .fillMaxWidth(sprintRatio)
                                 .height(6.dp)
                                 .background(Color(0xFF00E5FF))
                         )
                     }
                 }
 
-                // Right: Mute + Pause
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SmallHudButton(
                         label = if (engine.isMuted) "MUTE" else "SFX",
@@ -158,39 +155,15 @@ fun RacingHud(engine: GalacticRacerEngine) {
             }
         }
 
-        // Bottom Left: LEFT / RIGHT Steering Buttons
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        // Bottom Left: LEFT / RIGHT Steering + SHIELD
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(bottom = 10.dp)
         ) {
-            HoldActionButton(
-                label = "◀",
-                baseColor = Color(0xFF1565C0),
-                activeColor = Color(0xFF00E5FF),
-                sizeDp = 74,
-                onPressChanged = { pressed -> engine.isSteerLeft = pressed }
-            )
-            HoldActionButton(
-                label = "▶",
-                baseColor = Color(0xFF1565C0),
-                activeColor = Color(0xFF00E5FF),
-                sizeDp = 74,
-                onPressChanged = { pressed -> engine.isSteerRight = pressed }
-            )
-        }
-
-        // Bottom Right: SHIELD, MISSILE, NITRO
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = 10.dp)
-        ) {
             val shieldLabel = when {
-                engine.hudShieldActive -> "ON"
+                engine.hudShieldActive -> "SHIELD ON"
                 engine.hudShieldReady -> "SHIELD"
                 else -> "${engine.hudShieldCooldown.toInt() + 1}s"
             }
@@ -202,36 +175,74 @@ fun RacingHud(engine: GalacticRacerEngine) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(58.dp)
-                    .clip(CircleShape)
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(19.dp))
                     .background(shieldColor.copy(alpha = 0.45f))
-                    .border(2.dp, shieldColor, CircleShape)
+                    .border(1.5.dp, shieldColor, RoundedCornerShape(19.dp))
                     .clickable(enabled = engine.hudShieldReady) { engine.activateShield() }
+                    .padding(horizontal = 14.dp)
             ) {
-                Text(text = shieldLabel, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                Text(text = shieldLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
             }
 
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x88D50000))
-                    .border(2.dp, Color(0xFFFF5252), CircleShape)
-                    .clickable(enabled = engine.hudMissiles > 0) { engine.fireMissile() }
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = "FIRE", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                    Text(text = "x${engine.hudMissiles}", color = Color(0xFFFFD54F), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HoldActionButton(
+                    label = "◀",
+                    baseColor = Color(0xFF1565C0),
+                    activeColor = Color(0xFF00E5FF),
+                    sizeDp = 70,
+                    onPressChanged = { pressed -> engine.isSteerLeft = pressed }
+                )
+                HoldActionButton(
+                    label = "▶",
+                    baseColor = Color(0xFF1565C0),
+                    activeColor = Color(0xFF00E5FF),
+                    sizeDp = 70,
+                    onPressChanged = { pressed -> engine.isSteerRight = pressed }
+                )
+            }
+        }
+
+        // Bottom Right: JUMP, SLIDE, SPRINT
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(bottom = 10.dp)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(66.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x88FF6D00))
+                        .border(2.dp, Color(0xFFFFAB00), CircleShape)
+                        .clickable { engine.slide() }
+                ) {
+                    Text(text = "SLIDE", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x8800BFA5))
+                        .border(2.dp, Color(0xFF00FFAA), CircleShape)
+                        .clickable { engine.jump() }
+                ) {
+                    Text(text = "JUMP", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                 }
             }
 
             HoldActionButton(
-                label = "NITRO",
+                label = "SPRINT",
                 baseColor = Color(0xFF0091EA),
                 activeColor = Color(0xFF00FFAA),
-                sizeDp = 78,
-                onPressChanged = { pressed -> engine.isNitroInput = pressed }
+                sizeDp = 74,
+                onPressChanged = { pressed -> engine.isSprintInput = pressed }
             )
         }
     }
@@ -245,7 +256,7 @@ fun CountdownOverlay(engine: GalacticRacerEngine) {
     ) {
         Text(
             text = engine.countdownText,
-            color = if (engine.countdownText == "GO!") Color(0xFF00FFAA) else Color(0xFFFFD54F),
+            color = if (engine.countdownText == "RUN!") Color(0xFF00FFAA) else Color(0xFFFFD54F),
             fontSize = 72.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 4.sp
@@ -317,7 +328,7 @@ private fun HoldActionButton(
         Text(
             text = label,
             color = Color.White,
-            fontSize = 15.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.ExtraBold
         )
     }
@@ -366,13 +377,13 @@ fun StartOverlay(engine: GalacticRacerEngine) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(128.dp)
+                    .size(120.dp)
                     .clip(CircleShape)
                     .border(3.dp, Color(0xFF00E5FF), CircleShape)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.valkyrie_logo),
-                    contentDescription = "Galactic Racer Logo",
+                    contentDescription = "Galactic Runner Logo",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -381,7 +392,7 @@ fun StartOverlay(engine: GalacticRacerEngine) {
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "GALACTIC RACER",
+                text = "GALACTIC RUNNER",
                 color = Color(0xFF00E5FF),
                 fontSize = 32.sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -389,16 +400,15 @@ fun StartOverlay(engine: GalacticRacerEngine) {
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "HYPER-CAR SPACE CIRCUIT",
+                text = "3D CYBER-SPACE SPRINT",
                 color = Color(0xFFFFAB00),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.sp
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Circuit Selector
             Text(text = "SELECT CIRCUIT", color = Color(0xFFB0BEC5), fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(6.dp))
             Row(
@@ -430,7 +440,7 @@ fun StartOverlay(engine: GalacticRacerEngine) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             Button(
                 onClick = { engine.startRace() },
@@ -438,13 +448,13 @@ fun StartOverlay(engine: GalacticRacerEngine) {
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF), contentColor = Color(0xFF030A14)),
                 modifier = Modifier.width(230.dp).height(52.dp)
             ) {
-                Text(text = "START RACE", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+                Text(text = "START RUN", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
             Button(
-                onClick = { engine.openGarage() },
+                onClick = { engine.openLocker() },
                 shape = RoundedCornerShape(24.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1A2744), contentColor = Color(0xFFFFD54F)),
                 modifier = Modifier
@@ -452,14 +462,14 @@ fun StartOverlay(engine: GalacticRacerEngine) {
                     .height(46.dp)
                     .border(1.dp, Color(0xAAFFD54F), RoundedCornerShape(24.dp))
             ) {
-                Text(text = "GARAGE & HYPER-CARS", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(text = "RUNNER LOCKER & SUITS", fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
 }
 
 @Composable
-fun GarageOverlay(engine: GalacticRacerEngine) {
+fun LockerOverlay(engine: GalacticRacerEngine) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -475,32 +485,32 @@ fun GarageOverlay(engine: GalacticRacerEngine) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(text = "HYPER-CAR GARAGE", color = Color(0xFF00E5FF), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                Text(text = "RUNNER LOCKER", color = Color(0xFF00E5FF), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
                 Text(text = "${engine.totalCredits} CR", color = Color(0xFFFFD54F), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-            Text(text = "SELECT CAR PAINT", color = Color(0xFFB0BEC5), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(text = "SELECT EXO-SUIT", color = Color(0xFFB0BEC5), fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(6.dp))
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                CarPaint.entries.forEachIndexed { idx, paint ->
-                    val selected = idx == engine.selectedPaintIndex
+                SuitStyle.entries.forEachIndexed { idx, suit ->
+                    val selected = idx == engine.selectedSuitIndex
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
                             .height(42.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(paint.primary.copy(alpha = if (selected) 0.45f else 0.16f))
-                            .border(2.dp, if (selected) Color.White else paint.primary, RoundedCornerShape(10.dp))
-                            .clickable { engine.selectPaint(idx) }
+                            .background(suit.primary.copy(alpha = if (selected) 0.45f else 0.16f))
+                            .border(2.dp, if (selected) Color.White else suit.primary, RoundedCornerShape(10.dp))
+                            .clickable { engine.selectSuit(idx) }
                     ) {
                         Text(
-                            text = paint.label.split(" ").last(),
+                            text = suit.label.split(" ").last(),
                             color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
@@ -511,15 +521,15 @@ fun GarageOverlay(engine: GalacticRacerEngine) {
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            UpgradeRow("TOP SPEED", "Higher km/h & acceleration", engine.speedLevel, engine.upgradeCost(engine.speedLevel), engine.totalCredits) { engine.upgradeSpeed() }
-            UpgradeRow("HANDLING", "Sharper turn grip & control", engine.handlingLevel, engine.upgradeCost(engine.handlingLevel), engine.totalCredits) { engine.upgradeHandling() }
-            UpgradeRow("NITRO TANK", "More boost & faster regen", engine.nitroLevel, engine.upgradeCost(engine.nitroLevel), engine.totalCredits) { engine.upgradeNitro() }
-            UpgradeRow("SHIELD ARMOR", "Longer shield & cooldown", engine.armorLevel, engine.upgradeCost(engine.armorLevel), engine.totalCredits) { engine.upgradeArmor() }
+            UpgradeRow("SPRINT SPEED", "Faster running pace", engine.speedLevel, engine.upgradeCost(engine.speedLevel), engine.totalCredits) { engine.upgradeSpeed() }
+            UpgradeRow("AGILITY & JUMP", "Higher jumps & sharper turns", engine.agilityLevel, engine.upgradeCost(engine.agilityLevel), engine.totalCredits) { engine.upgradeAgility() }
+            UpgradeRow("SPRINT STAMINA", "Longer turbo sprint & regen", engine.sprintLevel, engine.upgradeCost(engine.sprintLevel), engine.totalCredits) { engine.upgradeSprint() }
+            UpgradeRow("ENERGY SHIELD", "Longer shield & cooldown", engine.armorLevel, engine.upgradeCost(engine.armorLevel), engine.totalCredits) { engine.upgradeArmor() }
 
             Spacer(modifier = Modifier.weight(1f))
 
             Button(
-                onClick = { engine.closeGarage() },
+                onClick = { engine.closeLocker() },
                 shape = RoundedCornerShape(24.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF), contentColor = Color.Black),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
@@ -591,7 +601,7 @@ fun PauseOverlay(engine: GalacticRacerEngine) {
                 .border(1.dp, Color(0xFF00E5FF), RoundedCornerShape(16.dp))
                 .padding(24.dp)
         ) {
-            Text(text = "RACE PAUSED", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+            Text(text = "RUN PAUSED", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(modifier = Modifier.height(20.dp))
             Button(
                 onClick = { engine.resumeGame() },
@@ -603,7 +613,7 @@ fun PauseOverlay(engine: GalacticRacerEngine) {
                 onClick = { engine.startRace() },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E88E5), contentColor = Color.White),
                 modifier = Modifier.fillMaxWidth().height(46.dp)
-            ) { Text("RESTART RACE", fontWeight = FontWeight.Bold) }
+            ) { Text("RESTART RUN", fontWeight = FontWeight.Bold) }
             Spacer(modifier = Modifier.height(10.dp))
             Button(
                 onClick = { engine.toggleMute() },
@@ -659,7 +669,7 @@ fun RaceFinishOverlay(engine: GalacticRacerEngine) {
             Spacer(modifier = Modifier.height(18.dp))
 
             StatRow("CIRCUIT", engine.currentTrackTheme.title, Color.White)
-            StatRow("RACE TIME", formatRaceTime(engine.raceTimeMs), Color(0xFF80DEEA))
+            StatRow("RUN TIME", formatRaceTime(engine.raceTimeMs), Color(0xFF80DEEA))
             StatRow("CREDITS EARNED", "+${engine.earnedCredits} CR", Color(0xFFFFD54F))
             StatRow("TOTAL CREDITS", "${engine.totalCredits} CR", Color(0xFF69F0AE))
 
@@ -671,18 +681,18 @@ fun RaceFinishOverlay(engine: GalacticRacerEngine) {
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E5FF), contentColor = Color(0xFF040810)),
                 modifier = Modifier.fillMaxWidth().height(50.dp)
             ) {
-                Text("RACE AGAIN", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                Text("RUN AGAIN", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
             Button(
-                onClick = { engine.openGarage() },
+                onClick = { engine.openLocker() },
                 shape = RoundedCornerShape(24.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1A2744), contentColor = Color(0xFFFFD54F)),
                 modifier = Modifier.fillMaxWidth().height(46.dp)
             ) {
-                Text("GARAGE & UPGRADES", fontWeight = FontWeight.Bold)
+                Text("RUNNER LOCKER", fontWeight = FontWeight.Bold)
             }
 
             Spacer(modifier = Modifier.height(10.dp))
